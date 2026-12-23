@@ -2,7 +2,7 @@
 
 基于 [michaelfeng/dsh-feeds](https://github.com/michaelfeng/dsh-feeds) 的 DeepSeek Harness 阅读插件二次开发版。上游提供订阅解析、存储、阅读面板和 Agent 工具；本 fork 增加双语阅读、自动摘要、收藏原因、自定义快捷键和故障恢复。原 MIT 版权及许可完整保留，见 [LICENSE](LICENSE)、[上游与改动说明](UPSTREAM.md)。
 
-当前版本：`1.3.0-fork.1`，公开发布候选代码，尚未创建远程 fork、发布版本或提交 PR。此前本机版本为 `1.3.0-local.7`。本项目由需求驱动并使用 AI 辅助开发，不将上游基础功能声明为原创。
+当前版本：`1.3.0-fork.1`，保存在本仓库 `main` 分支，已由用户在本机 DSH 试用。带「最早优先」排序的 `fork.2` 位于 [feat/oldest-first-reading](https://github.com/hubery258/dsh-feeds/tree/feat/oldest-first-reading) 分支，供单独测试。当前提供源码和自行打包安装方式，尚未创建 GitHub Release 或上游 PR。本项目由需求驱动并使用 AI 辅助开发，不将上游基础功能声明为原创。
 
 ## 阅读与 AI
 
@@ -31,9 +31,11 @@
 
 ## 开发、检查与打包
 
-需要 Node.js **22.13+**、npm，以及支持 profile bundle、`llm` 和 `agentDefaultModel` 服务的 DSH。此前 local.7 在 Windows/DSH 0.2.2-rc.5 上使用；本候选本次验证为 Windows/Node 24 的离线测试、临时包安装和模拟模型页面，未替换个人 DSH 实例。CI 配置覆盖 Windows/Ubuntu 与 Node 22/24，尚未执行的组合不能视为已验收。
+需要 Node.js **22.13+**、npm，以及支持 profile bundle、`llm` 和 `agentDefaultModel` 服务的 DSH。`fork.1` 已在本机 DSH 安装并由用户试用；详细验证范围见 [验收记录](docs/VERIFICATION.md)。CI 覆盖 Windows/Ubuntu 与 Node 22/24，以 [实际运行记录](https://github.com/hubery258/dsh-feeds/actions) 为准，不能把配置视为已通过。
 
 ```sh
+git clone https://github.com/hubery258/dsh-feeds.git
+cd dsh-feeds
 npm ci --ignore-scripts
 npm run verify
 npm run verify:clean
@@ -81,4 +83,4 @@ node tools/import-fluent.mjs /absolute/path/to/fluent-reader /absolute/path/to/N
 
 见 [SECURITY.md](SECURITY.md)、[CONTRACT.md](CONTRACT.md)、[贡献说明](CONTRIBUTING.md) 和 [发布检查清单](docs/RELEASE_CHECKLIST.md)。不要上传真实订阅、文章缓存、诊断日志、令牌或包含个人订阅的截图。
 
-这是独立维护的派生版本。未来 fork 的仓库地址尚未配置，因此不会把本 fork 的问题链接冒充为上游的支持入口。上游原说明保存于 [历史快照](docs/UPSTREAM_README.md)。
+这是由 [hubery258](https://github.com/hubery258) 独立维护的派生版本，问题与建议请提交到 [本 fork 的 Issues](https://github.com/hubery258/dsh-feeds/issues)。上游原说明保存于 [历史快照](docs/UPSTREAM_README.md)。

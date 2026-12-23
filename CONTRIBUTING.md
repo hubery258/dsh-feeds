@@ -1,6 +1,6 @@
 # Contributing to the bilingual reading fork
 
-本 fork 基于 michaelfeng/dsh-feeds，遵守根目录 LICENSE 与 UPSTREAM.md 的来源说明。尚未配置自己的公开仓库，不把 fork 特有问题直接指向上游。
+本 fork 基于 michaelfeng/dsh-feeds，遵守根目录 LICENSE 与 UPSTREAM.md 的来源说明。问题与建议请提交到 [hubery258/dsh-feeds](https://github.com/hubery258/dsh-feeds/issues)，不要把 fork 特有问题直接指向上游。
 
 ## 开发和验证
 

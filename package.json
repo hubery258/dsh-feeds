@@ -62,6 +62,14 @@
     "node": ">=22.13.0"
   },
   "upstreamRepository": "https://github.com/michaelfeng/dsh-feeds",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hubery258/dsh-feeds.git"
+  },
+  "homepage": "https://github.com/hubery258/dsh-feeds#readme",
+  "bugs": {
+    "url": "https://github.com/hubery258/dsh-feeds/issues"
+  },
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",

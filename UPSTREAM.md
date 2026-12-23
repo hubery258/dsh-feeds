@@ -15,6 +15,8 @@
 
 ## 发布关系
 
-本地尚未创建、推送或发布远程 fork，也没有提交 PR；origin 当前仍指向上游。准备公开时，先创建自己的 GitHub fork，再将它配置为推送目标并核对 URL。不得直接把当前 origin 当作个人仓库推送。
+公开 fork：[hubery258/dsh-feeds](https://github.com/hubery258/dsh-feeds)，维护者为 [hubery258](https://github.com/hubery258)。本地 `origin` 指向此 fork，`upstream` 保留上游地址。不得向上游直接推送本 fork 的产品改动。
+
+`main` 保存 `fork.1` 源码初版；`feat/oldest-first-reading` 保存 `fork.2` 最早优先排序功能。仓库保留完整上游历史和根 MIT 许可，目前未创建 GitHub Release，也未提交上游 PR。
 
 包名和 feeds 标识暂保留以支持替换安装；这不代表上游官方版本，也不支持同时启用两个 feeds 实例。将通用修复拆成聚焦 PR 是后续可选工作，不能假定上游会接受 AI 依赖或本 fork 的全部产品选择。

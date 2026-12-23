@@ -1,6 +1,6 @@
 # 发布候选检查清单
 
-当前状态：本地准备，不创建或发布远程 fork、不推送、不提交 PR。安装目录中的个人实例也不会由源码整理脚本自动覆盖。
+当前状态：源码公开于 [hubery258/dsh-feeds](https://github.com/hubery258/dsh-feeds)，`main` 为 fork.1，fork.2 在独立功能分支。尚未创建 GitHub Release 或上游 PR。源码整理与 CI 不会自动覆盖个人 DSH 安装。
 
 ## 已具备的检查
 
@@ -12,9 +12,9 @@
 
 ## 公开前由维护者完成
 
-- 确定自己的 GitHub fork 地址和维护身份，配置正确的推送 remote；当前 origin 仍是上游，不能直接 push。
+- 维护者为 hubery258；`origin` 指向个人 fork，`upstream` 指向 michaelfeng/dsh-feeds，每次推送前仍应核对目的地。
 - 核查 git status、未跟踪文件和完整待发布 diff，按功能整理提交。禁止把本地数据、.internal/、测试结果或真实订阅截图加入提交。
-- 保持 LICENSE 原版权不删减；确定维护目的地后，将自己的仓库地址填入 package.json repository/homepage/bugs，禁止把 fork 支持入口指向上游。
+- 保持 LICENSE 原版权不删减；package.json repository/homepage/bugs 指向本 fork，禁止把 fork 支持入口指向上游。
 - 跑远程 CI，并在真实 DSH 上用演示源手动验收。确认页面/工具 feeds 标识与上游不能同时启用。
 - 用户安装前备份 state.json 和 profile，明确上游 feeds 与本 fork rss-reader 的路径差异。
 - 确认旧版缓存会显示来源未知；重新生成会产生模型调用。诊断默认关闭，开启后的正文数据处理说明清晰。
