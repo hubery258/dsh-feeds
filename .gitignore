@@ -1,4 +1,4 @@
-# Dependencies (none required for the plugin itself; only for local tooling)
+# Installed dependencies; package-lock.json is intentionally versioned.
 node_modules/
 pnpm-lock.yaml
 
@@ -6,6 +6,14 @@ pnpm-lock.yaml
 .backups/
 .internal/
 *.tar.gz
+*.tgz
+test-results.txt
+state.json
+state.json.*
+reading-cache/
+model-requests/
+reading-settings.json
+last-boot.json
 *.log
 *.tmp
 .DS_Store

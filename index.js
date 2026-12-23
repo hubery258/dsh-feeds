@@ -9,6 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import { FeedService, UNCATEGORIZED } from './feeds-core.js';
+import { ReadingAssistant, createHostGenerator } from './reading-assistant.js';
+import { ReadingStorage } from './reading-storage.js';
 
 /**
  * Hard dependencies. `connection` is essential: it owns the `/api/feeds/*` fetch
@@ -26,7 +28,7 @@ const DEFAULT_LIMIT = 60;
 function resolveDataDir(config) {
   if (typeof config?.dataDir === 'string' && config.dataDir.trim() !== '') return config.dataDir;
   const home = process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh');
-  return path.join(home, 'feeds');
+  return path.join(home, 'rss-reader');
 }
 
 
@@ -80,6 +82,7 @@ function digestText(value) {
     lines.push('');
   }
   if (value.stats) lines.push(`共 ${value.items.length} 条 · 未读 ${value.stats.unread} · 订阅源 ${value.stats.feeds} · 失败 ${value.stats.failed}`);
+  lines.push('以上为标题和 RSS 摘录，适合初筛。推荐依据仅为这些内容时请注明；需要正文时调用 feeds(action="article", itemId=对应id)。');
   lines.push('（需要标记已读/未读时，把上面的 id 传给 feeds 工具的 mark 动作。）');
   return lines.join('\n').trimEnd();
 }
@@ -102,7 +105,7 @@ function sourcesText(value) {
 function buildTool(service, ctx) {
   return {
     name: 'feeds',
-    description: 'Read the user’s RSS/Feedly subscriptions (信息源). Use action "digest" for the latest articles across subscriptions (optional category/feedId/sinceHours/limit/unreadOnly), "sources" to list subscriptions with unread counts and fetch errors, "refresh" to fetch the feeds now, "import" to import a Feedly OPML file by absolute path, "add" to subscribe a feed URL, "update" to rename a feed or move it to another category, "category" to create/rename/delete categories (pass name/newName; delete needs moveTo when non-empty), "mark" to set read/unread, "article" to read one item in full, "remove" to unsubscribe. Prefer this tool over web search when the user asks what is new in their feeds.',
+    description: 'Read the user’s RSS subscriptions. "digest" lists titles and RSS excerpts for preliminary selection. "article" reads a bounded page of extracted article text; pass itemId and use nextCursor as cursor to continue. Inspect hasMore, contentKind, truncated and contentError: recommendations may use partial text if disclosed; only claim coverage supported by the returned pages. "sources" lists subscriptions; "refresh" fetches updates; "import" imports OPML; "add" subscribes; "update" renames/moves a source; "category" manages groups; "mark" changes read status; "remove" unsubscribes. Prefer this tool for the user’s subscribed content.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -115,7 +118,8 @@ function buildTool(service, ctx) {
         category: { type: 'string', description: 'Only items/feeds in this subscription category.' },
         feedId: { type: 'string', description: 'Only items/feeds of this feed id.' },
         sinceHours: { type: 'number', description: 'digest: only items published in the last N hours. Default 24.' },
-        limit: { type: 'number', description: 'digest: maximum number of items (default 60, max 200).' },
+        limit: { type: 'number', description: 'digest: maximum items (default 60, max 200). article: page characters (default and maximum 12000).' },
+        cursor: { type: 'string', description: 'article: nextCursor from the preceding page of this same itemId. Omit to start at the beginning.' },
         unreadOnly: { type: 'boolean', description: 'digest: only unread items.' },
         path: { type: 'string', description: 'import: absolute path to an OPML file exported from Feedly.' },
         url: { type: 'string', description: 'add: feed or site URL to subscribe.' },
@@ -125,7 +129,7 @@ function buildTool(service, ctx) {
         moveTo: { type: 'string', description: 'category delete: move its feeds to this category (required when it has feeds).' },
         title: { type: 'string', description: 'add: display title for the new feed.' },
         itemIds: { type: 'array', items: { type: 'string' }, description: 'mark: item ids to mark.' },
-        itemId: { type: 'string', description: 'article: the item id printed by digest, to read its full text.' },
+        itemId: { type: 'string', description: 'article: the id printed by digest. Each call returns a page and its coverage metadata.' },
         read: { type: 'boolean', description: 'mark: true marks read, false marks unread. Default true.' },
         op: { type: 'string', enum: ['create', 'rename', 'delete'], description: 'category: the group operation to perform.' },
       },
@@ -153,9 +157,18 @@ function buildTool(service, ctx) {
         if (action === 'article') {
           if (!value || typeof value.content !== 'string') return [{ type: 'text', text: '没有可用的正文内容。' }];
           const head = [value.item?.title ?? '', `${value.feed?.title ?? ''}${value.feed?.category ? ` · ${value.feed.category}` : ''}`, value.item?.link ?? ''].filter((line) => line !== '');
-          const note = value.contentError ? `\n\n（正文抓取失败：${value.contentError}，以下为订阅源摘要）` : '';
+          const excerpt = value.contentKind === 'summary';
+          const coverage = !value.content ? '未取得正文或可读摘要。'
+            : excerpt ? '读取范围为 RSS 摘要或导语，原文正文尚未取得。'
+            : value.truncated ? '正文提取有缺失，当前只能覆盖已提取部分。'
+            : '当前为已提取的正文内容。';
+          const range = value.totalChars ? `本页字符范围 ${value.start + 1}–${value.end}，可提取内容共 ${value.totalChars} 字符。` : '';
+          const continuation = value.hasMore ? `尚有后续内容。继续读取请调用 ${JSON.stringify({ action: 'article', itemId: value.item.id, cursor: value.nextCursor })}`
+            : '已到达当前可提取内容的末尾。';
+          const rule = '推荐可以基于部分内容，但请明确依据。仅获取摘要、正文提取受限或未读齐分页时，请说明读取范围。';
+          const note = value.contentError ? `\n正文获取说明 ${value.contentError}` : '';
           const comments = value.item?.comments ? `\n\n讨论：${value.item.comments}` : '';
-          return [{ type: 'text', text: `${head.join('\n')}\n\n${value.content}${note}${comments}` }];
+          return [{ type: 'text', text: `${head.join('\n')}\n\n${coverage}\n${range}\n${continuation}\n${rule}${note}\n\n${value.content}${comments}` }];
         }
         if (action === 'mark') return [{ type: 'text', text: (value?.marked ?? 0) === 0 ? '没有找到匹配的条目，请把 digest 结果里的 id 原样传给 mark。' : `已更新 ${value.marked} 个条目的已读状态。` }];
         if (action === 'add') {
@@ -248,7 +261,7 @@ function buildTool(service, ctx) {
         case 'article': {
           const itemId = typeof args?.itemId === 'string' ? args.itemId.trim() : '';
           if (itemId === '') throw new Error('article requires itemId (the id printed by digest)');
-          const article = await service.getArticle(itemId);
+          const article = await service.getArticlePage(itemId, { cursor: args.cursor, limit: args.limit });
           if (article === null) throw new Error(`没有找到条目：${itemId}`);
           return article;
         }
@@ -288,6 +301,9 @@ export function apply(ctx, config = {}) {
     // `allowPrivateHosts: true` opts back in for intentional intranet feeds.
     checkDns: config?.allowPrivateHosts !== true,
   });
+  const readingStorage = new ReadingStorage(service.dataDir);
+  const assistant = new ReadingAssistant({ dataDir: service.dataDir, storage:readingStorage, generate:createHostGenerator(ctx,service.dataDir,readingStorage) });
+  ctx.effect(() => () => assistant.dispose(), 'feeds: reading assistant');
 
   // Expose the store to the agent; registration is an effect so a plugin
   // reload/replacement cannot leave a stale duplicate tool behind.
@@ -328,9 +344,15 @@ export function apply(ctx, config = {}) {
       if (!valid) return respond(request, 400, { type: 'server-response', rpcId: 'invalid-request', result: failure('feeds/invalid-request', 'invalid client-request message') });
       let result;
       try {
-        await service.load();
+        if(endpoint!=='analysis-control')await service.load();
         const payload = message.payload ?? {};
-        if (endpoint === 'snapshot') {
+        if (endpoint === 'analysis-control') {
+          result=success(await assistant.control(payload));
+        } else if (endpoint === 'analysis') {
+          const article = await service.getArticle(String(payload.itemId ?? ''));
+          result = article ? success(await assistant.request(article, { start:payload.start===true,retry:payload.retry===true,resume:payload.resume===true,force:payload.force===true,foreground:payload.foreground===true,owner:payload.owner }))
+            : failure('feeds/not-found', 'article not found');
+        } else if (endpoint === 'snapshot') {
           if (service.state.feeds.length > 0 && service.isStale() && service.refreshing === null) void service.refresh().catch(() => {});
           result = success(service.snapshot({includeItems:payload.compact !== true}));
         } else if (endpoint === 'items') {
@@ -346,7 +368,7 @@ export function apply(ctx, config = {}) {
           if(!Array.isArray(payload.ids) || !payload.ids.length || payload.ids.length > 2000) {
             result = failure('feeds/invalid-request','save needs 1–2000 item ids');
           } else {
-            result = success(await service.saveItems({ids:payload.ids,saved:payload.saved !== false}));
+            result = success(await service.saveItems({ids:payload.ids,saved:payload.saved !== false,note:payload.note}));
           }
         } else if (endpoint === 'refresh') {
           const waited = await bounded(service.refresh({ feedId: typeof payload.feedId === 'string' ? payload.feedId : undefined }), MAX_REFRESH_WAIT_MS);
@@ -423,7 +445,7 @@ export function apply(ctx, config = {}) {
       }
       return respond(request, 200, { type: 'server-response', rpcId: message.rpcId, result });
     };
-    for (const endpoint of ['snapshot', 'items', 'save', 'refresh', 'mark', 'article', 'remove', 'add', 'update', 'category', 'import']) {
+    for (const endpoint of ['snapshot', 'items', 'save', 'refresh', 'mark', 'article', 'analysis', 'analysis-control', 'remove', 'add', 'update', 'category', 'import']) {
       disposers.push(routes.register({ path: `/api/feeds/${endpoint}`, methods: ['POST'], requestBody: 'buffered', fetch: handler(endpoint) }));
     }
     writeBootLog({ connection: true, routes: disposers.length });

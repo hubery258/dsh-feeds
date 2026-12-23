@@ -260,7 +260,7 @@ test('import validates an empty path before calling the host', async t => {
   assert.equal(calls, 0);
 });
 
-test('registration exposes the sidebar row, main panel and all twelve injected helpers', async () => {
+test('registration exposes the sidebar row, main panel and reading control helpers', async () => {
   const source = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8');
   let captured = null;
   const registrations = [];
@@ -291,7 +291,7 @@ test('registration exposes the sidebar row, main panel and all twelve injected h
   assert.equal(main.key, 'feeds');
   const props = main.inject();
   assert.deepEqual(Object.keys(props).sort(), [
-    'addFeed','importOpml','loadArticle','loadItems','loadSnapshot','manageCategory',
+    'addFeed','controlAnalysis','importOpml','loadAnalysis','loadArticle','loadItems','loadSnapshot','manageCategory',
     'markItems','refreshFeed','refreshFeeds','removeFeed','saveItems','updateFeed',
   ]);
   for (const value of Object.values(props)) assert.equal(typeof value, 'function');

@@ -49,6 +49,7 @@ interface ItemView {
   fetchedAt: number | null   // epoch ms
   unread: boolean
   saved: boolean
+  note: string               // 收藏原因，旧数据默认为空字符串
 }
 ```
 
@@ -110,7 +111,10 @@ produce duplicates (the cursor is stable on `published`/id); an invalid cursor i
 
 ## `feeds/save`
 
-Payload: `{ ids: string[]; saved?: boolean }` — 1–2000 ids, `saved` defaults to `true`.
+Payload: `{ ids: string[]; saved?: boolean; note?: string }` — 1–2000 ids, `saved` defaults to `true`.
+
+`note` 最多 2000 字，省略时保留旧原因，空字符串清空原因。取消收藏会一起清除原因。
+同一存储队列按请求顺序保存收藏和原因，写入失败会回滚。查询结果的 `note` 参与关键词搜索。
 
 Result: `{ changed: number }`. Saved markers persist per source (`state.feeds[].saved`) and survive
 refresh; unsubscribing removes them with the feed.
@@ -223,7 +227,54 @@ Registered on the Host for the model; same operations as the RPC surface plus ma
 | `mark` | `itemIds` / `category` / `feedId`, `read` |
 | `remove` | `feedId` |
 | `digest` | `sinceHours?`, `limit?`, `category?`, `feedId?`, `unreadOnly?` |
-| `article` | `itemId` |
+| `article` | `itemId`, `cursor?`, `limit?`（默认及最大 12000 字符） |
+
+`article` 工具返回 `content` 的一个分页，以及 `start`、`end`、`totalChars`、`hasMore`、`nextCursor`。
+续读传入同一 `itemId` 与上次 `nextCursor`。游标绑定正文版本，正文变化后要求重新从头读取。
+`contentKind=summary` 表示只有摘要，`truncated=true` 表示正文提取有缺失。渲染给模型的文字同时说明这些范围。
+推荐可依据部分内容，工具提示模型说明依据，续读由对话按需发起。
+
+`feeds/analysis` 的 `start=true` 启动自动摘要和翻译。摘要正文预算为 12000 字符，`limited`、`inputLimit` 和 `summaryChars` 仅描述摘要范围。
+翻译无文章总量上限；`translationChars` 是需翻译的全部原文字符数，`translationBatchLimit` 是单次目标文本大小（12000 字符），不影响后续内容继续翻译。普通文章一次翻译，超长文章按顺序分批，附带前后各最多 3000 字符原文及最近最多 2000 字符译文，提示模型保持指代、术语与语气一致。
+超长单段内部拆分时缓存片段，完成后合并回原段 id；失败后复用当前模型/提示词版本的已完成片段。v3 未记录模型来源的缓存只读展示为 `legacy`，不会自动补翻或冒充当前模型；显式重新生成后建立 v4 缓存。
+
+### Reading task control and storage
+
+`feeds/analysis` 新增可选 `owner`（1–160 字符的视图生命周期令牌）、`foreground`、`resume` 和 `force`。`start` 启动，`retry` 重试失败，`resume` 恢复手动暂停/取消，`force` 显式重建当前模型的结果。视图优先任务会暂停其他排队/运行任务；每次模型调用固定使用任务启动时的 `{provider,model}`。
+
+任务状态为 `idle/queued/running/paused/cancelled/ready/error/legacy`。暂停和取消保留已完成结果，未完成批次不写入。`pauseReason` 区分 user、navigation、expired 等原因。缓存键包含 schema、PROMPT_VERSION、模型身份及正文；内存最多保留 50 个非活动结果，旧结果仍可从持久缓存读取。
+
+`feeds/analysis-control` 接收：
+
+| action | 参数和结果 |
+| --- | --- |
+| status | 返回 settings、cache/logs 的 count/bytes、limits |
+| pause / cancel | key；返回 job，保留已完成内容 |
+| release | owner；关闭视图并停止其任务，不需要重新提取文章 |
+| configure | settings: `{diagnostics?:boolean,cacheDays?:1..365}` |
+| clear-cache / clear-logs | 清理派生文件；AI 缓存清理先停止所有活动任务，绝不触及 state.json |
+
+客户端启动前停留 350ms；离开视图发送 release。运行中轮询刷新 owner 心跳，15 秒无心跳自动暂停；已释放令牌短期拒绝迟到的启动请求。取消传递 AbortSignal，提供商未及时确认时也阻止后续批次和过期结果写入，不保证已发请求不计费。
+
+`reading-settings.json` 保存日志开关和缓存期限。诊断默认关闭。缓存默认 30 天、维护上限 200 文件/64 MiB；诊断 7 天、100 文件/8 MiB。维护只处理固定生成目录中的匹配 JSON 常规文件，活动结果暂受保护。旧日志不会仅因关闭开关立即删除，可由明确清理操作删除。具体隐私范围见 SECURITY.md。
+
+### Inline article links
+
+段落、标题和引用的 `links: [{text,href}]` 保持不变。列表可带 `itemLinks: Array<Array<{text,href}>>`，与 `items` 的索引对应；表格可带 `cellLinks: Array<Array<Array<{text,href}>>>`，与 `rows` 的行列对应。无链接时 Host 可以省略这些可选字段，旧客户端仍可使用原有纯文本数组。
+Client 对所有链接重新校验，只显示允许的绝对 HTTP(S) 地址，使用新窗口与 `noopener noreferrer`。整段、整项或整单元格本身为唯一链接时，译文文字沿用该原始地址；部分锚文本仍出现在译文中时也可保留链接，不猜测翻译后锚文本的位置。URL 全部来自原文，不由模型生成。
+补充 `itemLinks/cellLinks` 后若新缓存键不存在，会查找同一模型/提示词版本中仅去掉这些新元数据的缓存键。未记录模型身份的 v3 结果只能作为 legacy 展示，不能自动并入新模型结果。
+
+### Reader keyboard preferences
+
+快捷键为客户端功能，不增加 Host RPC。配置保存在 `dsh-feeds:prefs:v1` 的 `shortcuts` 对象，以 action id 为键、规范化按键字符串为值（例如 `Ctrl+Shift+n`）；空字符串表示停用。缺失或无效项回退默认值，重复按键只保留第一项。
+支持 `scrollUp/scrollDown/pageUp/pageDown/previous/next/focus/save/read/search/open/refresh/navigation`。默认 ↑↓、PageUp/PageDown、←→、F/S/M、/、O、R、B。`Escape` 和 `Tab` 保留给退出与焦点移动，设置面板支持键盘焦点循环与关闭后恢复焦点。
+快捷键只在可见 RSS 阅读页、非输入控件上处理。正文存在时滚动正文，否则滚动列表；切换文章和状态操作忽略按住重复，滚动允许重复。设置面板打开时只处理录入、退出和焦点移动，禁止触发文章操作。
+
+### Navigation availability
+
+侧栏由显式按钮和 `navigation` 快捷键控制，不依赖源抓取结果。阅读区宽度大于 1200px 时默认显示，可用 `navHidden` 客户端偏好折叠；宽度不超过 1200px 或处于专注阅读时，按需以带遮罩的抽屉展开。`ResizeObserver` 观察插件自身宽度，抽屉显示状态不持久化。Esc 优先关闭抽屉，再退出专注，最后关闭文章。
+最近一次成功的订阅元数据保存在客户端 `dsh-feeds:navigation:v1`（最多 262144 字符），只含分类、源、统计和时间信息，不含文章正文、列表或译文。初始化元数据失败时使用缓存并提示计数可能过期，文章查询与分类筛选可独立尝试；无缓存时显示导航骨架和重试入口。后台重试恢复后替换缓存元数据。
+阅读页面正文取自 `feeds/article` RPC，摘要预算独立于正文显示长度。
 
 - `digest` renders each item with its `id` (pass it to `mark`/`article`); `sources` renders feed ids.
 - `add` reports both halves of the outcome: subscription saved, and whether the first fetch succeeded

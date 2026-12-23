@@ -25,9 +25,12 @@ window.__ModuleLoader__.load({
     const ALL_CATEGORIES = '*';
     /** Durable client preferences for filters and view mode. */
     const PREFS_KEY = 'dsh-feeds:prefs:v1';
+    const NAV_CACHE_KEY = 'dsh-feeds:navigation:v1';
     /** Bounded client-side article cache, keyed by item id. */
     const ARTICLE_CACHE_LIMIT = 30;
     const READER_FONT_SIZES = Array.from({length:15},(_,index)=>14+index);
+    const DEFAULT_SHORTCUTS = Object.freeze({scrollUp:'ArrowUp',scrollDown:'ArrowDown',pageUp:'PageUp',pageDown:'PageDown',previous:'ArrowLeft',next:'ArrowRight',focus:'f',save:'s',read:'m',search:'/',open:'o',refresh:'r',navigation:'b'});
+    const SHORTCUT_LABELS = {scrollUp:'keys.scrollUp',scrollDown:'keys.scrollDown',pageUp:'keys.pageUp',pageDown:'keys.pageDown',previous:'help.prev',next:'help.next',focus:'pane.focus',save:'saved.add',read:'help.toggleRead',search:'help.search',open:'help.open',refresh:'help.refresh',navigation:'nav.toggle'};
     /** View mode ids. */
     const MODE_FEED = 'feed';
     const MODE_SOURCES = 'sources';
@@ -71,16 +74,16 @@ window.__ModuleLoader__.load({
       "help.label": "Keyboard shortcuts",
       "help.title": "Keyboard shortcuts",
       "help.close": "Close shortcuts",
-      "help.next": "Next item",
-      "help.prev": "Previous item",
+      "help.next": "Next article",
+      "help.prev": "Previous article",
       "help.open": "Open the original article",
       "help.toggleRead": "Toggle read/unread",
       "help.search": "Focus search",
       "help.refresh": "Refresh feeds",
       "help.escape": "Close the reading pane or clear search",
-      "help.keyNext": "J / ↓",
-      "help.keyPrev": "K / ↑",
-      "help.keyOpen": "Enter",
+      "help.keyNext": "→",
+      "help.keyPrev": "←",
+      "help.keyOpen": "O",
       "help.keyRead": "M",
       "help.keySearch": "/",
       "help.keyRefresh": "R",
@@ -315,16 +318,16 @@ window.__ModuleLoader__.load({
       "help.label": "键盘快捷键",
       "help.title": "键盘快捷键",
       "help.close": "关闭快捷键帮助",
-      "help.next": "下一条",
-      "help.prev": "上一条",
+      "help.next": "下一篇",
+      "help.prev": "上一篇",
       "help.open": "打开原文",
       "help.toggleRead": "切换已读/未读",
       "help.search": "聚焦搜索",
       "help.refresh": "刷新信息源",
       "help.escape": "关闭阅读面板或清空搜索",
-      "help.keyNext": "J / ↓",
-      "help.keyPrev": "K / ↑",
-      "help.keyOpen": "Enter",
+      "help.keyNext": "→",
+      "help.keyPrev": "←",
+      "help.keyOpen": "O",
       "help.keyRead": "M",
       "help.keySearch": "/",
       "help.keyRefresh": "R",
@@ -539,7 +542,99 @@ window.__ModuleLoader__.load({
     //#endregion
 
     //#region styles
+    Object.assign(zh, {
+      'assist.pause':'暂停','assist.cancel':'取消任务','assist.resume':'继续生成','assist.generate':'生成摘要和译文',
+      'assist.regenerate':'重新生成（会调用模型）','assist.paused':'已暂停，已完成的摘要和译文已保留。','assist.cancelled':'已取消，已完成内容仍可阅读。','assist.idle':'尚未生成，可按需开始。',
+      'assist.legacy':'旧版缓存：未记录模型或提示词版本。可继续阅读，重新生成会使用当前模型。',
+      'assist.privacy':'开启自动生成或点击生成时，正文会发送给你在 DSH 配置的模型服务。切换或关闭文章会暂停该文章的生成。',
+      'assist.storage':'缓存与诊断','assist.storageStats':'缓存 {cache} 篇 · 诊断日志 {logs} 份','assist.retention':'缓存保留天数',
+      'assist.diagnostics':'记录完整模型请求与回复（排查问题时开启）','assist.logPrivacy':'默认不记录。开启后日志包含文章和译文，最多保留 7 天、100 份或 8 MiB；清理不影响订阅和收藏。',
+      'assist.clearCache':'清理 AI 缓存','assist.clearLogs':'清理诊断日志','assist.confirmClear':'确认清理（AI 缓存清理后可能需重新生成）',
+      'nav.toggle':'展开/收起订阅侧栏','nav.open':'展开订阅侧栏','nav.close':'收起订阅侧栏','nav.title':'订阅与筛选',
+      'nav.cached':'暂时无法获取最新订阅信息，正在保留上次导航数据；未读数量可能尚未更新。',
+      'nav.waiting':'订阅信息尚未加载，可重试连接。',
+      'keys.scrollUp':'向上滚动','keys.scrollDown':'向下滚动','keys.pageUp':'向上翻页','keys.pageDown':'向下翻页',
+      'keys.hint':'点击按键后直接按下新的快捷键，可使用 Ctrl、Alt、Shift 组合。× 可停用，Esc 取消录入。仅在此页面生效，输入文字时不触发。',
+      'keys.record':'按下按键…','keys.disabled':'未设置','keys.bind':'设置「{action}」快捷键','keys.clear':'停用「{action}」快捷键',
+      'keys.reset':'恢复默认','keys.conflict':'{key} 已用于「{action}」，请先修改或停用该项。','keys.escape':'Esc：退出专注阅读，再返回文章列表；在设置中关闭设置。',
+      'keys.reserved':'Tab 用于切换焦点，Esc 用于取消；请使用其他按键。',
+    });
+    Object.assign(en, {
+      'assist.pause':'Pause','assist.cancel':'Cancel task','assist.resume':'Continue generating','assist.generate':'Generate summary and translation',
+      'assist.regenerate':'Regenerate (calls model)','assist.paused':'Paused. Completed results are preserved.','assist.cancelled':'Cancelled. Completed results remain readable.','assist.idle':'Not generated. Start when needed.',
+      'assist.legacy':'Legacy cache: model and prompt version were not recorded. You can read it; regenerate to use the selected model.',
+      'assist.privacy':'Automatic or manual generation sends article text to your configured DSH model service. Leaving an article pauses its generation.',
+      'assist.storage':'Cache and diagnostics','assist.storageStats':'{cache} cached articles · {logs} diagnostic logs','assist.retention':'Cache retention days',
+      'assist.diagnostics':'Record full model requests and replies for troubleshooting','assist.logPrivacy':'Off by default. Logs include articles and translations, retained for up to 7 days, 100 files or 8 MiB. Cleanup preserves subscriptions and favorites.',
+      'assist.clearCache':'Clear AI cache','assist.clearLogs':'Clear diagnostic logs','assist.confirmClear':'Confirm cleanup (cleared AI results may need regeneration)',
+      'nav.toggle':'Toggle subscription sidebar','nav.open':'Show subscription sidebar','nav.close':'Hide subscription sidebar','nav.title':'Subscriptions & filters',
+      'nav.cached':'Latest subscription information is unavailable. Showing the previous navigation data; unread counts may be outdated.',
+      'nav.waiting':'Subscription information has not loaded. Retry the connection.',
+      'keys.scrollUp':'Scroll up','keys.scrollDown':'Scroll down','keys.pageUp':'Page up','keys.pageDown':'Page down',
+      'keys.hint':'Click a binding and press a key, optionally with Ctrl, Alt or Shift. × disables it; Esc cancels recording. Shortcuts only work on this page and never while typing.',
+      'keys.record':'Press a key…','keys.disabled':'Unassigned','keys.bind':'Set shortcut for {action}','keys.clear':'Disable shortcut for {action}',
+      'keys.reset':'Restore defaults','keys.conflict':'{key} is assigned to {action}. Change or disable that binding first.','keys.escape':'Esc: leave focus mode, then return to the list; closes these settings.',
+      'keys.reserved':'Tab moves focus and Esc cancels recording. Choose another key.',
+    });
+    Object.assign(zh, {
+      'view.title': 'RSS 阅读',
+      'filter.all': '全部文章', 'saved.label': '收藏夹', 'saved.add': '收藏', 'saved.remove': '取消收藏',
+      'saved.empty': '收藏夹还是空的', 'saved.failed': '收藏保存失败，请重试。',
+      'saved.reason': '收藏原因', 'saved.reasonAdd': '添加收藏原因',
+      'saved.reasonPlaceholder': '为什么值得留下？', 'saved.reasonSave': '保存原因',
+      'saved.reasonSaving': '正在保存…', 'saved.reasonSaved': '已保存', 'reader.more': '更多',
+      'reader.options': '阅读设置', 'reader.return': '返回阅读',
+      'assist.summary': 'AI 摘要', 'assist.queued': '等待生成摘要和译文…',
+      'assist.limited': '摘要仅依据前 {limit} 字符生成。翻译会继续覆盖全部已提取正文。',
+      'assist.coverage': '摘要覆盖全部已提取正文',
+      'assist.running': '正在翻译 {done}/{total} 段…', 'assist.ready': '已缓存 · {language}',
+      'assist.retry': '重试并继续', 'assist.auto': '自动摘要与翻译',
+      'assist.bilingual': '原文与中文', 'assist.original': '仅原文', 'assist.chinese': '仅中文',
+      'assist.font': '阅读字体', 'assist.fontDefault': '系统字体', 'assist.fontSerif': '宋体 / 衬线',
+      'assist.fontMono': '等宽字体', 'assist.excerpt': '摘要和译文基于当前可读取的摘录。',
+      'assist.partial': '当前正文有截断，摘要和译文仅覆盖已提取的部分。',
+      'assist.sampled': '长文摘要使用首尾抽样，译文逐段处理。',
+      'assist.failed': '生成失败，可保留已完成的结果继续重试。',
+    });
+    Object.assign(en, {
+      'saved.label': 'Favorites', 'saved.add': 'Favorite', 'saved.remove': 'Remove favorite',
+      'saved.empty': 'No favorites yet', 'saved.reason': 'Why I saved this',
+      'saved.reasonAdd': 'Add a note', 'saved.reasonPlaceholder': 'Why is this worth keeping?',
+      'saved.reasonSave': 'Save note', 'saved.reasonSaving': 'Saving…', 'saved.reasonSaved': 'Saved',
+      'reader.more': 'More', 'reader.options': 'Reading settings', 'reader.return': 'Back to reading',
+      'assist.summary': 'AI summary', 'assist.queued': 'Preparing summary and translation…',
+      'assist.limited': 'The summary uses only the first {limit} characters. Translation continues through all extracted article text.',
+      'assist.coverage': 'Summary covers all extracted article text',
+      'assist.running': 'Translating {done}/{total} paragraphs…', 'assist.ready': 'Cached · {language}',
+      'assist.retry': 'Retry and continue', 'assist.auto': 'Automatic summary and translation',
+      'assist.bilingual': 'Original and Chinese', 'assist.original': 'Original', 'assist.chinese': 'Chinese',
+      'assist.font': 'Reading font', 'assist.fontDefault': 'System font', 'assist.fontSerif': 'Serif',
+      'assist.fontMono': 'Monospace', 'assist.excerpt': 'Summary and translation cover the available excerpt.',
+      'assist.partial': 'Extracted content is truncated. Summary and translation cover this portion.',
+      'assist.sampled': 'The long-article summary samples the beginning and ending. Translation covers each paragraph.',
+      'assist.failed': 'Generation failed. Retry to continue from the completed paragraphs.',
+    });
+
     const CSS = `
+.dsh-feeds-shortcutOverlay { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:16px; background:rgb(0 0 0 / .25); }
+.dsh-feeds-shortcutDialog { width:min(480px,100%); max-height:calc(100dvh - 32px); overflow:auto; padding:20px; border:1px solid var(--dsw-alias-border-l1); border-radius:12px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-primary); box-shadow:0 16px 48px rgb(0 0 0 / .14); }
+.dsh-feeds-shortcutDialog .dsh-feeds-helpTitle { font-size:16px; }
+.dsh-feeds-shortcutHint { font-size:12px; line-height:1.6; color:var(--dsw-alias-label-secondary); }
+.dsh-feeds-shortcutRows { display:grid; gap:2px; }
+.dsh-feeds-shortcutRow { display:grid; grid-template-columns:minmax(0,1fr) minmax(100px,auto) 24px; align-items:center; gap:8px; padding:5px 0; font-size:13px; }
+.dsh-feeds-shortcutBinding { min-height:30px; max-width:200px; overflow-wrap:anywhere; padding:4px 10px; border:1px solid var(--dsw-alias-border-l1); border-radius:6px; font:inherit; font-size:12px; background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); cursor:pointer; }
+.dsh-feeds-shortcutBinding.isRecording { border-color:var(--dsw-alias-brand-primary); color:var(--dsw-alias-brand-primary); }
+.dsh-feeds-shortcutError { font-size:12px; line-height:1.5; color:var(--dsw-alias-brand-primary); }
+.dsh-feeds-shortcutDialog button:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
+.dsh-feeds-root:focus { outline:none; }
+.dsh-feeds-assistControls {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0;font-size:12px;}
+.dsh-feeds-assistControls label {display:flex;gap:6px;align-items:center;}
+.dsh-feeds-assistControls select {background:var(--dsw-alias-bg-base);color:inherit;border:1px solid var(--dsw-alias-line-weak);border-radius:6px;padding:5px;}
+.dsh-feeds-summary {padding:14px 16px;margin:16px 0 24px;border:1px solid var(--dsw-alias-line-weak);border-radius:10px;background:var(--dsw-alias-bg-layer-1);}
+.dsh-feeds-summary h3 {font-size:13px;margin:0 0 8px;}
+.dsh-feeds-summary p {font-size:14px;line-height:1.8;margin:6px 0;white-space:pre-wrap;}
+.dsh-feeds-translation {padding-left:14px;border-left:2px solid var(--dsw-alias-line-medium);color:var(--dsw-alias-label-secondary);margin:0 0 26px;}
+.dsh-feeds-readingBody {white-space:pre-line;}
 .dsh-feeds-root {
   box-sizing: border-box;
   display: flex;
@@ -2005,7 +2100,13 @@ window.__ModuleLoader__.load({
 .dsh-feeds-articleTable th,.dsh-feeds-articleTable td { border:1px solid var(--dsw-alias-border-l1); padding:8px 12px; text-align:left; white-space:normal; min-width:80px; }
 .dsh-feeds-articleTable th { background:var(--dsw-alias-bg-layer-1); }
 .dsh-feeds-managementSummary { margin:10px 0; color:var(--dsw-alias-label-secondary); }
-@container (max-width:1200px) { .dsh-feeds-nav { display:none; } }
+.dsh-feeds-readerLayout { position:relative; flex:1; overflow:hidden; }
+.dsh-feeds-navButton { display:inline-flex; align-items:center; justify-content:center; flex:none; width:30px; height:30px; padding:4px; border:1px solid var(--dsw-alias-border-l1); border-radius:6px; background:transparent; color:var(--dsw-alias-label-secondary); cursor:pointer; }
+.dsh-feeds-navButton:hover,.dsh-feeds-navButton[aria-expanded='true'] { background:var(--dsw-alias-bg-layer-2); color:var(--dsw-alias-label-primary); }
+.dsh-feeds-navBackdrop { position:absolute; inset:0; z-index:80; border:0; background:rgb(0 0 0 / .24); }
+.dsh-feeds-nav.isDrawer { position:absolute; inset:0 auto 0 0; z-index:85; display:block; width:min(280px,calc(100% - 48px)); height:100%; box-shadow:8px 0 24px rgb(0 0 0 / .12); }
+.dsh-feeds-navHead { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; font-size:12px; }
+.dsh-feeds-metadataNotice { flex:none; margin:0; padding:8px 16px; font-size:12px; line-height:1.6; color:var(--dsw-alias-label-secondary); background:var(--dsw-alias-bg-layer-1); }
 @container (min-width:900px) { .dsh-feeds-pane { position:static; inset:auto; z-index:auto; border-left:1px solid var(--dsw-alias-border-l1); } .dsh-feeds-paneBack { display:none; } }
 @container (max-width:899px) { .dsh-feeds-pane { position:absolute; inset:0; width:auto; z-index:20; border-left:0; } .dsh-feeds-paneBack { display:inline-flex; } .dsh-feeds-paneInner { padding:18px 20px calc(var(--dsh-composer-height,152px) + 24px); } }
 
@@ -2109,6 +2210,50 @@ window.__ModuleLoader__.load({
 .dsh-feeds-navSource:hover,.dsh-feeds-navSource.isSelected { background:var(--dsw-alias-bg-layer-1); color:var(--dsw-alias-label-primary); }
 .dsh-feeds-navSource>span:last-child { font-size:10.5px; opacity:.6; }
 @container (max-width:899px) { .dsh-feeds-bodyInner.hasPane .dsh-feeds-listPane { flex:1 1 auto; max-width:none; min-width:0; } }
+
+/* Reading-first layout. Navigation owns filtering; secondary actions stay in menus. */
+.dsh-feeds-header { padding:10px 18px; }
+.dsh-feeds-titleRow { gap:16px; flex-wrap:nowrap; margin:0; }
+.dsh-feeds-titleBlock { flex:1; min-width:0; }
+.dsh-feeds-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:16px; }
+.dsh-feeds-titleRow>.dsh-feeds-search { flex:0 1 300px; margin:0; min-width:110px; }
+.dsh-feeds-actions { flex:none; gap:8px; }
+.dsh-feeds-nav { background:var(--dsw-alias-bg-layer-1); }
+.dsh-feeds-navQueues>.dsh-feeds-smallButton { display:block; width:100%; padding:10px 12px; height:auto; border:0; background:transparent; text-align:left; }
+.dsh-feeds-navQueues>[aria-current='page'] { color:var(--dsw-alias-brand-primary); background:color-mix(in srgb,var(--dsw-alias-brand-primary) 9%,transparent); font-weight:600; }
+.dsh-feeds-navCategory { display:inline-flex; justify-content:space-between; align-items:center; gap:8px; width:calc(100% - 16px); padding:4px 0; border:0; color:inherit; background:transparent; font:inherit; text-align:left; cursor:pointer; }
+.dsh-feeds-navCategory[aria-current='page'] { color:var(--dsw-alias-brand-primary); font-weight:600; }
+.dsh-feeds-navCategory>span:last-child { font-size:11px; opacity:.65; }
+.dsh-feeds-row { border-bottom:1px solid var(--dsw-alias-border-l1); padding:16px; }
+.dsh-feeds-rowBody { display:flex; flex-direction:column; }
+.dsh-feeds-rowMeta { order:-1; margin:0 0 7px; }
+.dsh-feeds-rowSummary { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.dsh-feeds-moreMenu { position:relative; font-size:12px; }
+.dsh-feeds-moreMenu>summary,.dsh-feeds-readingOptions>summary { cursor:pointer; color:var(--dsw-alias-label-secondary); padding:7px 10px; list-style:none; border-radius:6px; }
+.dsh-feeds-moreMenu>summary::-webkit-details-marker,.dsh-feeds-readingOptions>summary::-webkit-details-marker { display:none; }
+.dsh-feeds-moreMenu>summary:hover,.dsh-feeds-readingOptions>summary:hover { background:var(--dsw-alias-bg-layer-2); }
+.dsh-feeds-menuOptions { position:absolute; right:0; top:calc(100% + 4px); z-index:60; min-width:190px; padding:8px; display:flex; flex-direction:column; gap:4px; border:1px solid var(--dsw-alias-border-l1); border-radius:10px; background:var(--dsw-alias-bg-base); box-shadow:0 8px 28px color-mix(in srgb,var(--dsw-alias-label-primary) 12%,transparent); }
+.dsh-feeds-menuOptions>.dsh-feeds-smallButton,.dsh-feeds-menuOptions>.dsh-feeds-paneAction { display:flex; width:100%; justify-content:flex-start; padding:8px 10px; border:0; background:transparent; }
+.dsh-feeds-menuOptions small { padding:6px 10px; color:var(--dsw-alias-label-secondary); line-height:1.6; }
+.dsh-feeds-menuOptions .dsh-feeds-settingsOptions { position:static; box-shadow:none; border:0; }
+.dsh-feeds-paneFocus { min-height:36px; padding:8px 15px; border-color:color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent); background:color-mix(in srgb,var(--dsw-alias-brand-primary) 13%,var(--dsw-alias-bg-base)); color:var(--dsw-alias-brand-primary); font-size:13px; font-weight:650; border-radius:9px; }
+.dsh-feeds-paneFocus:hover,.dsh-feeds-paneFocus[aria-pressed='true'] { background:color-mix(in srgb,var(--dsw-alias-brand-primary) 22%,var(--dsw-alias-bg-base)); color:var(--dsw-alias-brand-primary); }
+.dsh-feeds-paneNavigation { padding:6px 16px; }
+.dsh-feeds-paneNavigation>.dsh-feeds-smallButton { border:0; background:transparent; }
+.dsh-feeds-paneFontControls { padding:10px; }
+.dsh-feeds-paneActions { align-items:center; gap:12px; margin:12px 0; }
+.dsh-feeds-paneAction { border:0; background:transparent; padding:6px 0; }
+.dsh-feeds-readingOptions { margin:8px 0; font-size:12px; }
+.dsh-feeds-assistControls { padding:4px 10px 10px; margin:0; }
+.dsh-feeds-favoriteNote { margin:12px 0 20px; font-size:13px; }
+.dsh-feeds-favoriteNote summary { cursor:pointer; color:var(--dsw-alias-label-secondary); padding:6px 0; }
+.dsh-feeds-favoriteNote textarea { display:block; width:100%; box-sizing:border-box; padding:10px 12px; margin:8px 0; resize:vertical; font:inherit; line-height:1.7; color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-layer-1); border:1px solid var(--dsw-alias-border-l1); border-radius:7px; }
+.dsh-feeds-noteActions { display:flex; align-items:center; gap:12px; color:var(--dsw-alias-label-secondary); font-size:12px; }
+.dsh-feeds-favoriteExcerpt { margin:6px 0; font-size:12px; line-height:1.6; color:var(--dsw-alias-brand-primary); overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+.isReadingFocused .dsh-feeds-pane { position:relative; inset:auto; }
+.isReadingFocused .dsh-feeds-paneInner { max-width:850px; padding-top:32px; }
+.isReadingFocused .dsh-feeds-favoriteNote { display:none; }
+@container (max-width:600px) { .dsh-feeds-titleRow { gap:8px; } .dsh-feeds-titleRow>.dsh-feeds-search { flex-basis:140px; } .dsh-feeds-nav { flex-basis:150px; padding:10px 6px; } }
 `;
 
     /**
@@ -2306,6 +2451,7 @@ window.__ModuleLoader__.load({
           fetchedAt: timeOrNull(item.fetchedAt),
           unread: item.unread !== false,
           saved: item.saved === true,
+          note: stringOr(item.note, ''),
         });
       }
 
@@ -2375,6 +2521,7 @@ window.__ModuleLoader__.load({
      */
     function normalizeBlocks(raw) {
       if (!Array.isArray(raw)) return EMPTY_ITEMS;
+      const normalizeLinks=links=>Array.isArray(links)?links.slice(0,50).map(link=>({text:plainText(link?.text),href:safeImageUrl(link?.href)})).filter(link=>link.text&&link.href):[];
       const blocks = [];
       for (const block of raw) {
         if (blocks.length >= MAX_ARTICLE_BLOCKS) break;
@@ -2385,11 +2532,16 @@ window.__ModuleLoader__.load({
           continue;
         }
         if (block.type === 'table') {
-          const rows = Array.isArray(block.rows) ? block.rows.slice(0,60).map(row => Array.isArray(row) ? row.slice(0,12).map(cell => plainText(cell).slice(0,1000)) : []).filter(row => row.length) : [];
-          if (rows.length) blocks.push({type:'table',rows,header:block.header === true});
+          const rows=[],cellLinks=[];
+          if(Array.isArray(block.rows))block.rows.slice(0,60).forEach((row,index)=>{
+            if(!Array.isArray(row)||!row.length)return;
+            rows.push(row.slice(0,12).map(cell=>plainText(cell).slice(0,1000)));
+            cellLinks.push(row.slice(0,12).map((_,part)=>normalizeLinks(block.cellLinks?.[index]?.[part])));
+          });
+          if (rows.length) blocks.push({type:'table',rows,cellLinks,header:block.header === true});
           continue;
         }
-        const links = Array.isArray(block.links) ? block.links.slice(0,50).map(link => ({text:plainText(link?.text),href:safeImageUrl(link?.href)})).filter(link => link.text && link.href) : [];
+        const links = normalizeLinks(block.links);
         if (block.type === 'paragraph') {
           const text = clampBlockText(block.text, MAX_BLOCK_TEXT);
           if (text !== '') blocks.push({ type: 'paragraph', text, links });
@@ -2409,14 +2561,15 @@ window.__ModuleLoader__.load({
         }
         if (block.type === 'list') {
           const items = [];
+          const itemLinks = [];
           if (Array.isArray(block.items)) {
-            for (const item of block.items) {
+            for (const [index,item] of block.items.entries()) {
               if (items.length >= MAX_LIST_ITEMS) break;
               const text = clampBlockText(item, MAX_BLOCK_TEXT);
-              if (text !== '') items.push(text);
+              if (text !== '') {items.push(text);itemLinks.push(normalizeLinks(block.itemLinks?.[index]));}
             }
           }
-          if (items.length > 0) blocks.push({ type: 'list', ordered: block.ordered === true, items });
+          if (items.length > 0) blocks.push({ type: 'list', ordered: block.ordered === true, items, itemLinks });
           continue;
         }
         if (block.type === 'image') {
@@ -2450,6 +2603,7 @@ window.__ModuleLoader__.load({
           author: stringOr(rawItem.author, null),
           published: timeOrNull(rawItem.published),
           unread: rawItem.unread !== false,
+          note: stringOr(rawItem.note, ''),
         },
         feed: {
           id: stringOr(rawFeed.id, ''),
@@ -2594,6 +2748,39 @@ window.__ModuleLoader__.load({
       return false;
     }
 
+    function shortcutOf(event) {
+      let key = event.key === ' ' ? 'Space' : event.key;
+      if (!key || ['Control','Alt','Shift','Meta','Dead','Process','Unidentified'].includes(key)) return null;
+      if (key.length === 1) key = key.toLowerCase();
+      return [event.ctrlKey && 'Ctrl',event.altKey && 'Alt',event.shiftKey && 'Shift',event.metaKey && 'Meta',key].filter(Boolean).join('+');
+    }
+
+    function normalizeShortcuts(value) {
+      const result = {...DEFAULT_SHORTCUTS};
+      if (value && typeof value === 'object') {
+        for (const action of Object.keys(result)) {
+          const key = value[action];
+          if (validShortcut(key)) result[action] = key;
+        }
+      }
+      const used = new Set();
+      for (const action of Object.keys(result)) {
+        if (used.has(result[action])) result[action] = '';
+        if (result[action]) used.add(result[action]);
+      }
+      return result;
+    }
+
+    function validShortcut(key) {
+      return key === '' || (typeof key === 'string' && /^(?:(?:Ctrl|Alt|Shift|Meta)\+)*(?:[^\s]|Space|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|PageUp|PageDown|Home|End|Enter|Backspace|Delete|F(?:[1-9]|1[0-2]))$/.test(key));
+    }
+
+    function shortcutLabel(key) {
+      const prefix=key.match(/^(?:(?:Ctrl|Alt|Shift|Meta)\+)*/)[0];
+      const parts=[...(prefix?prefix.slice(0,-1).split('+'):[]),key.slice(prefix.length)];
+      return parts.map(part => ({ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→',Meta:'⌘'}[part] || (part.length === 1 ? part.toUpperCase() : part))).join(' + ');
+    }
+
     /** Read the persisted filter/mode preferences; never throws. */
     function readStoredPrefs() {
       try {
@@ -2608,13 +2795,15 @@ window.__ModuleLoader__.load({
           feedId: typeof parsed.feedId === 'string' && parsed.feedId !== '' ? parsed.feedId : null,
           mode: parsed.mode === MODE_SOURCES ? MODE_SOURCES : MODE_FEED,
           savedOnly: parsed.savedOnly === true,
-          groupBySource: parsed.groupBySource !== false,
+          groupBySource: parsed.layoutVersion === 2 && parsed.groupBySource === true,
           density: parsed.density === 'compact' ? 'compact' : 'summary',
           fontSize: Number.isFinite(parsed.fontSize) ? Math.max(14,Math.min(28,Math.round(parsed.fontSize))) : 17,
           readMode: ['open','delay','manual'].includes(parsed.readMode) ? parsed.readMode : 'delay',
           selectedItem: parsed.selectedItem && typeof parsed.selectedItem.id === 'string' && typeof parsed.selectedItem.title === 'string' ? parsed.selectedItem : null,
           positions: parsed.positions && typeof parsed.positions === 'object' ? Object.fromEntries(Object.entries(parsed.positions).slice(-50).filter(([key,value]) => Number.isFinite(value) && value >= 0)) : {},
           listPosition: Number.isFinite(parsed.listPosition) ? Math.max(0,parsed.listPosition) : 0,
+          shortcuts: normalizeShortcuts(parsed.shortcuts),
+          navHidden: parsed.navHidden === true,
         };
       } catch (error) {
         return null;
@@ -2629,6 +2818,20 @@ window.__ModuleLoader__.load({
       } catch (error) {
         // Private mode or a full quota: preferences are a convenience only.
       }
+    }
+
+    function readStoredNavigation() {
+      try {
+        const raw=window.localStorage?.getItem(NAV_CACHE_KEY);
+        return raw&&raw.length<=262144?normalizeSnapshot({...JSON.parse(raw),items:[]}):null;
+      } catch {return null;}
+    }
+
+    function cacheNavigation(snapshot) {
+      try {
+        const value=JSON.stringify({categories:snapshot.categories,stats:snapshot.stats,items:[],generatedAt:snapshot.generatedAt,lastRefreshAt:snapshot.lastRefreshAt,refreshMinutes:snapshot.refreshMinutes,refreshing:false,progress:null});
+        if(value.length<=262144)window.localStorage?.setItem(NAV_CACHE_KEY,value);
+      } catch { /* Navigation remains usable in memory if storage is unavailable. */ }
     }
 
     /** Read one cached article and refresh its recency; null on a miss. */
@@ -3023,37 +3226,26 @@ window.__ModuleLoader__.load({
       ]);
     }
 
-    /** Header keyboard-shortcut popover. */
-    function HelpPopover({ t, onClose }) {
-      const rows = [
-        ['help.keyNext', 'help.next'],
-        ['help.keyPrev', 'help.prev'],
-        ['help.keyOpen', 'help.open'],
-        ['help.keyRead', 'help.toggleRead'],
-        ['help.keySearch', 'help.search'],
-        ['help.keyRefresh', 'help.refresh'],
-        ['help.keyEscape', 'help.escape'],
-      ];
-      return h('div', { className: 'dsh-feeds-helpPopover', role: 'dialog', 'aria-label': t('help.title') }, [
-        h('div', { key: 'head', className: 'dsh-feeds-helpHead' }, [
-          h('h2', { key: 'title', className: 'dsh-feeds-helpTitle' }, t('help.title')),
-          h('button', {
-            key: 'close',
-            type: 'button',
-            className: 'dsh-feeds-helpClose',
-            'aria-label': t('help.close'),
-            title: t('help.close'),
-            onClick: onClose,
-          }, h(CloseIcon)),
-        ]),
-        h('ul', { key: 'list', className: 'dsh-feeds-helpList' }, rows.map(([keyLabel, description]) => h('li', {
-          key: keyLabel,
-          className: 'dsh-feeds-helpRow',
-        }, [
-          h('span', { key: 'key', className: 'dsh-feeds-helpKey' }, t(keyLabel)),
-          h('span', { key: 'text', className: 'dsh-feeds-helpText' }, t(description)),
-        ]))),
-      ]);
+    function ShortcutSettings({t,bindings,recording,error,onRecord,onKey,onClear,onReset,onClose,dialogRef}) {
+      return h('div',{className:'dsh-feeds-shortcutOverlay',onClick:event=>{if(event.target===event.currentTarget)onClose();}},
+        h('section',{className:'dsh-feeds-shortcutDialog',role:'dialog','aria-modal':true,'aria-label':t('help.title'),ref:dialogRef},[
+          h('div',{key:'head',className:'dsh-feeds-helpHead'},[
+            h('h2',{key:'title',className:'dsh-feeds-helpTitle'},t('help.title')),
+            h('button',{key:'close',type:'button',className:'dsh-feeds-helpClose','aria-label':t('help.close'),onClick:onClose},h(CloseIcon)),
+          ]),
+          h('p',{key:'hint',className:'dsh-feeds-shortcutHint'},t('keys.hint')),
+          h('div',{key:'rows',className:'dsh-feeds-shortcutRows'},Object.keys(DEFAULT_SHORTCUTS).map(action=>h('div',{key:action,className:'dsh-feeds-shortcutRow'},[
+            h('span',{key:'label'},t(SHORTCUT_LABELS[action])),
+            h('button',{key:'binding',type:'button',className:'dsh-feeds-shortcutBinding'+(recording===action?' isRecording':''),
+              'aria-label':t('keys.bind',{action:t(SHORTCUT_LABELS[action])}),'aria-pressed':recording===action,
+              onClick:()=>onRecord(action),onKeyDown:event=>{if(recording===action)onKey(event);},onBlur:()=>{if(recording===action)onRecord(null);}},
+              recording===action?t('keys.record'):bindings[action]?shortcutLabel(bindings[action]):t('keys.disabled')),
+            h('button',{key:'clear',type:'button',className:'dsh-feeds-helpClose','aria-label':t('keys.clear',{action:t(SHORTCUT_LABELS[action])}),disabled:!bindings[action],onClick:()=>onClear(action)},'×'),
+          ]))),
+          error?h('p',{key:'error',role:'alert',className:'dsh-feeds-shortcutError'},error):null,
+          h('p',{key:'escape',className:'dsh-feeds-shortcutHint'},t('keys.escape')),
+          h('button',{key:'reset',type:'button',className:'dsh-feeds-smallButton',onClick:onReset},t('keys.reset')),
+        ]));
     }
 
     /** One feed item row: unread dot, selectable body, source link, read toggle. */
@@ -3116,6 +3308,7 @@ window.__ModuleLoader__.load({
             },
           }, item.title === '' ? t('item.untitled') : item.title),
           item.summary === '' ? null : h('p', { key: 'summary', className: 'dsh-feeds-rowSummary' }, item.summary),
+          item.saved && item.note ? h('p', { key: 'note', className: 'dsh-feeds-favoriteExcerpt' }, item.note) : null,
           meta.length === 0 ? null : h('p', { key: 'meta', className: 'dsh-feeds-rowMeta' }, meta),
         ]),
         h('button', {
@@ -3266,7 +3459,7 @@ window.__ModuleLoader__.load({
     function ArticleBlock({ block, t }) {
       if (block === null || typeof block !== 'object') return null;
       if (block.type === 'code') return h('pre',{className:'dsh-feeds-articleCode'},h('code',{'data-language':block.language},block.text));
-      if (block.type === 'table') return h('div',{className:'dsh-feeds-tableScroll',tabIndex:0},h('table',{className:'dsh-feeds-articleTable'},h('tbody',null,block.rows.map((row,i)=>h('tr',{key:i},row.map((cell,j)=>h(i===0&&block.header?'th':'td',{key:j},cell)))))));
+      if (block.type === 'table') return h('div',{className:'dsh-feeds-tableScroll',tabIndex:0},h('table',{className:'dsh-feeds-articleTable'},h('tbody',null,block.rows.map((row,i)=>h('tr',{key:i},row.map((cell,j)=>h(i===0&&block.header?'th':'td',{key:j},richInline({text:cell,links:block.cellLinks?.[i]?.[j]}))))))));
       if (block.type === 'paragraph') {
         return h('p', { className: 'dsh-feeds-articleP' }, richInline(block));
       }
@@ -3287,7 +3480,7 @@ window.__ModuleLoader__.load({
         const Tag = block.ordered === true ? 'ol' : 'ul';
         return h(Tag, { className: 'dsh-feeds-articleList' }, items.map((item, index) => h('li', {
           key: index,
-        }, typeof item === 'string' ? item : '')));
+        }, typeof item === 'string' ? richInline({text:item,links:block.itemLinks?.[index]}) : '')));
       }
       if (block.type === 'image') {
         return typeof block.src === 'string' && block.src !== '' ? h(ArticleImage, { block, t }) : null;
@@ -3308,7 +3501,182 @@ window.__ModuleLoader__.load({
      * The in-page reading pane: header metadata, title, actions, and the
      * article body. Never throws on a missing article payload.
      */
-    function ReadingPane({ item, article, paneNotice, nowMs, t, focusMode, onToggleFocus, onClose, onRetry, onOpenOriginal, onOpenUrl, onSummarize, onToggleRead, onCopyLink, onSave, onPrevious, onNext, scrollRef, onScroll, fontSize, onFontSize }) {
+    function AssistedContent({ data, loadAnalysis, controlAnalysis, t }) {
+      const [job, setJob] = React.useState(null);
+      const [error, setError] = React.useState('');
+      const [attempt, setAttempt] = React.useState(0);
+      const nextRun = React.useRef({});
+      const suspended = React.useRef(false);
+      const actionRevision = React.useRef(0);
+      const ownerRef = React.useRef(null);
+      const [storageInfo,setStorageInfo] = React.useState(null);
+      const [storageError,setStorageError] = React.useState('');
+      const [confirmClear,setConfirmClear] = React.useState(null);
+      const [readerVisible,setReaderVisible] = React.useState(()=>typeof document==='undefined'||document.visibilityState!=='hidden');
+      React.useEffect(()=>{const change=()=>setReaderVisible(document.visibilityState!=='hidden');document.addEventListener?.('visibilitychange',change);return()=>document.removeEventListener?.('visibilitychange',change);},[]);
+      const [automatic, setAutomatic] = React.useState(() => {
+        try { return localStorage.getItem('rss-reader:auto') !== 'false'; } catch { return true; }
+      });
+      const [mode, setMode] = React.useState(() => {
+        try { return localStorage.getItem('rss-reader:mode') || 'bilingual'; } catch { return 'bilingual'; }
+      });
+      const [font, setFont] = React.useState(() => {
+        try { return localStorage.getItem('rss-reader:font') || 'system'; } catch { return 'system'; }
+      });
+      const remember = (name, value) => { try { localStorage.setItem(`rss-reader:${name}`, String(value)); } catch {} };
+      const taskAction=async action=>{
+        if(!controlAnalysis||!job?.key)return;
+        actionRevision.current++;
+        try{const result=await controlAnalysis({action,key:job.key,owner:ownerRef.current});if(!result?.ok)throw new Error(result?.error?.message||t('assist.failed'));if(result.value.job)setJob(result.value.job);}
+        catch(failure){setError(String(failure.message));}
+      };
+      const begin=options=>{suspended.current=false;nextRun.current={manual:true,...options};setAttempt(value=>value+1);};
+      const manageStorage=async (action='status',settings)=>{
+        if(!controlAnalysis)return;
+        if(['clear-cache','clear-logs'].includes(action)&&confirmClear!==action){setConfirmClear(action);return;}
+        if(action==='clear-cache')actionRevision.current++;
+        try{setStorageError('');if(action==='clear-cache')suspended.current=true;const result=await controlAnalysis({action,settings});if(!result?.ok)throw new Error(result?.error?.message||t('assist.failed'));setStorageInfo(result.value);setConfirmClear(null);if(action==='clear-cache')setJob({status:'idle',translations:{}});}
+        catch(failure){setStorageError(String(failure.message));}
+      };
+      React.useEffect(() => {
+        if(!readerVisible)return;
+        let alive=true,timer,startTimer,sequence=0,lastStatus;
+        const controller=new AbortController();
+        const owner='reader-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+        ownerRef.current=owner;
+        const options=nextRun.current;nextRun.current={};
+        setJob(null);setError('');
+        async function poll(start=false){
+          const current=++sequence;
+          const revision=actionRevision.current;
+          try{
+            const result=await loadAnalysis(data.item.id,start,start&&options.retry===true,controller.signal,
+              {owner,foreground:true,...(start?{resume:options.resume===true,force:options.force===true}:{})});
+            if(!alive||current!==sequence||revision!==actionRevision.current)return;
+            if(!result.ok)throw new Error(result.error?.message||t('assist.failed'));
+            lastStatus=result.value.status;setJob(result.value);clearTimeout(timer);
+            if(['queued','running'].includes(lastStatus))timer=setTimeout(()=>void poll(),1800);
+          }catch(failure){if(alive&&current===sequence)setError(String(failure.message));}
+        }
+        if(typeof loadAnalysis==='function'){
+          void poll();
+          if(automatic||options.manual)startTimer=setTimeout(()=>{if(!suspended.current&&(options.force||!['ready','legacy'].includes(lastStatus)))void poll(true);},350);
+        }
+        return()=>{alive=false;clearTimeout(timer);clearTimeout(startTimer);controller.abort();void controlAnalysis?.({action:'release',owner})?.catch(()=>{});};
+      },[data.item.id,data.content,automatic,attempt,loadAnalysis,controlAnalysis,readerVisible]);
+
+      const blocks = data.blocks.length ? data.blocks : [{ type: 'paragraph', text: data.content }];
+      const translations = job?.translations || {};
+      const fonts = { system: 'inherit', serif: '"Noto Serif SC", "Source Han Serif SC", SimSun, Georgia, serif', mono: '"Cascadia Code", Consolas, monospace' };
+      const translatedLinks=(original,translated,links=[])=>{
+        if(links.length===1&&links[0].text===original.trim())return [{...links[0],text:translated}];
+        return links.filter(link=>translated.includes(link.text));
+      };
+      const translatedBlock = (block, index) => {
+        const value = translations[`${index}:0`];
+        if (block.type === 'list') {
+          if (!block.items.some((_, part) => translations[`${index}:${part}`])) return null;
+          const items=block.items.map((text,part)=>translations[`${index}:${part}`]||text);
+          return { ...block, items, itemLinks:items.map((text,part)=>translatedLinks(block.items[part],text,block.itemLinks?.[part])) };
+        }
+        if (block.type === 'table') {
+          if (!block.rows.flat().some((_, part) => translations[`${index}:${part}`])) return null;
+          let part = 0;
+          const rows=block.rows.map(row=>row.map(text=>translations[`${index}:${part++}`]||text));
+          return { ...block, rows, cellLinks:rows.map((row,i)=>row.map((text,j)=>translatedLinks(block.rows[i][j],text,block.cellLinks?.[i]?.[j]))) };
+        }
+        if (block.type === 'image') return value ? { type: 'paragraph', text: value } : null;
+        return value ? { ...block, text: value, links: translatedLinks(block.text,value,block.links) } : null;
+      };
+      const statusText = ['paused','cancelled','legacy','idle'].includes(job?.status) ? t('assist.'+job.status) : job?.status === 'ready' ? t('assist.ready', { language: job.language })
+        : job?.summary ? t('assist.running', { done: job.completed, total: job.total }) : t('assist.queued');
+      return h(React.Fragment, null, [
+        h('details', { key: 'settings', className: 'dsh-feeds-readingOptions' }, [
+          h('summary', { key: 'toggle' }, t('reader.options')),
+          h('div', { key: 'controls', className: 'dsh-feeds-assistControls' }, [
+          h('label', { key: 'automatic' }, [h('input', { type: 'checkbox', checked: automatic, onChange: event => {
+            suspended.current=false;setAutomatic(event.target.checked); remember('auto', event.target.checked);
+          } }), t('assist.auto')]),
+          h('select', { key: 'mode', 'aria-label': t('assist.bilingual'), value: mode, onChange: event => {
+            setMode(event.target.value); remember('mode', event.target.value);
+          } }, ['bilingual', 'original', 'chinese'].map(value => h('option', { key: value, value }, t(`assist.${value}`)))),
+          h('label', { key: 'font' }, [t('assist.font'), h('select', { value: font, onChange: event => {
+            setFont(event.target.value); remember('font', event.target.value);
+          } }, [['system', 'fontDefault'], ['serif', 'fontSerif'], ['mono', 'fontMono']].map(([value, label]) => h('option', { key: value, value }, t(`assist.${label}`))))]),
+          ]),
+          h('p',{key:'privacy',className:'dsh-feeds-paneNotice'},t('assist.privacy')),
+          !job?.summary?h('button',{key:'generate',type:'button',className:'dsh-feeds-smallButton',onClick:()=>begin({resume:true})},t('assist.generate')):null,
+          job?.summary?h('button',{key:'regenerate',type:'button',className:'dsh-feeds-smallButton',onClick:()=>begin({force:true,resume:true})},t('assist.regenerate')):null,
+          controlAnalysis?h('details',{key:'storage',onToggle:event=>{if(event.currentTarget.open)void manageStorage();}},[
+            h('summary',{key:'heading'},t('assist.storage')),
+            storageInfo?h('div',{key:'controls',className:'dsh-feeds-assistControls'},[
+              h('p',{key:'stats'},t('assist.storageStats',{cache:storageInfo.cache.count,logs:storageInfo.logs.count})),
+              h('label',{key:'days'},[t('assist.retention'),h('select',{'aria-label':t('assist.retention'),value:storageInfo.settings.cacheDays,onChange:event=>void manageStorage('configure',{cacheDays:Number(event.target.value)})},[7,30,90,365].map(days=>h('option',{key:days,value:days},String(days))))]),
+              h('label',{key:'logs'},[h('input',{type:'checkbox',checked:storageInfo.settings.diagnostics,onChange:event=>void manageStorage('configure',{diagnostics:event.target.checked})}),t('assist.diagnostics')]),
+              h('p',{key:'log-hint',className:'dsh-feeds-paneNotice'},t('assist.logPrivacy')),
+              ...['clear-cache','clear-logs'].map(action=>h('button',{key:action,type:'button',className:'dsh-feeds-smallButton',onClick:()=>void manageStorage(action)},t(confirmClear===action?'assist.confirmClear':action==='clear-cache'?'assist.clearCache':'assist.clearLogs'))),
+              confirmClear?h('button',{key:'cancel-clear',type:'button',className:'dsh-feeds-smallButton',onClick:()=>setConfirmClear(null)},t('sources.cancel')):null,
+            ]):null,
+            storageError?h('p',{key:'error',role:'alert'},storageError):null,
+          ]):null,
+        ]),
+        automatic || job?.summary || job || attempt > 0 ? h('section', { key: 'summary', className: 'dsh-feeds-summary', 'aria-label': t('assist.summary') }, [
+          h('h3', { key: 'heading' }, t('assist.summary')),
+          job?.summary ? h('p', { key: 'text', 'data-reading-summary': true, lang: 'zh-CN' }, job.summary) : null,
+          h('small', { key: 'status', role: 'status' }, error || job?.error || statusText),
+          job?.model?.model?h('small',{key:'model',className:'dsh-feeds-paneNotice'},job.model.provider+' / '+job.model.model):null,
+          ['queued','running'].includes(job?.status)&&controlAnalysis?h('div',{key:'task-actions',className:'dsh-feeds-assistControls'},[
+            h('button',{key:'pause',type:'button',className:'dsh-feeds-smallButton',onClick:()=>void taskAction('pause')},t('assist.pause')),
+            h('button',{key:'cancel',type:'button',className:'dsh-feeds-smallButton',onClick:()=>void taskAction('cancel')},t('assist.cancel')),
+          ]):null,
+          ['paused','cancelled','idle'].includes(job?.status)?h('button',{key:'resume',type:'button',className:'dsh-feeds-smallButton',onClick:()=>begin({resume:true})},t('assist.resume')):null,
+
+          job?.summary && job.coverage === 'article' && !job.limited ? h('p', { key: 'coverage', className: 'dsh-feeds-paneNotice' }, t('assist.coverage')) : null,
+          job?.limited ? h('p', { key: 'limited', className: 'dsh-feeds-paneNotice' }, t('assist.limited', { limit: job.inputLimit })) : null,
+          job?.coverage === 'excerpt' ? h('p', { key: 'excerpt' }, t('assist.excerpt')) : null,
+          job?.coverage === 'partial' ? h('p', { key: 'partial' }, t('assist.partial')) : null,
+          job?.summarySampled ? h('p', { key: 'sampled' }, t('assist.sampled')) : null,
+          error || job?.status === 'error' ? h('button', { key: 'retry', type: 'button', className: 'dsh-feeds-smallButton', onClick: () => begin({retry:true,resume:true}) }, t('assist.retry')) : null,
+        ]) : null,
+        h('div', { key: 'body', className: 'dsh-feeds-paneBody dsh-feeds-readingBody', style: { fontFamily: fonts[font] || fonts.system } }, blocks.map((block, index) => {
+          const translated = translatedBlock(block, index);
+          return h(React.Fragment, { key: index }, [
+            mode !== 'chinese' || !translated ? h(ArticleBlock, { key: 'original', block, t }) : null,
+            mode !== 'original' && translated ? h('div', { key: 'translation', className: 'dsh-feeds-translation', lang: 'zh-CN', 'data-reading-translation': `${index}:0` }, h(ArticleBlock, { block: translated, t })) : null,
+          ]);
+        })),
+      ]);
+    }
+
+    function FavoriteNote({ item, onSaveNote, t }) {
+      const [draft, setDraft] = React.useState(item.note || '');
+      const [status, setStatus] = React.useState('');
+      const [busy, setBusy] = React.useState(false);
+      React.useEffect(() => { setDraft(item.note || ''); }, [item.id, item.note]);
+      return h('details', { className: 'dsh-feeds-favoriteNote' }, [
+        h('summary', { key: 'label' }, t(item.note ? 'saved.reason' : 'saved.reasonAdd')),
+        h('form', { key: 'form', onSubmit: async event => {
+          event.preventDefault();
+          if (busy) return;
+          setBusy(true);
+          setStatus('');
+          try {
+            await onSaveNote(draft);
+            setStatus(t('saved.reasonSaved'));
+          } catch (error) { setStatus(String(error.message || t('saved.failed'))); }
+          finally { setBusy(false); }
+        } }, [
+          h('textarea', { key: 'draft', value: draft, maxLength: 2000, rows: 3, 'aria-label': t('saved.reason'),
+            placeholder: t('saved.reasonPlaceholder'), disabled: busy, onChange: event => { setDraft(event.target.value); setStatus(''); } }),
+          h('div', { key: 'actions', className: 'dsh-feeds-noteActions' }, [
+            h('button', { key: 'save', type: 'submit', className: 'dsh-feeds-smallButton', disabled: busy }, t(busy ? 'saved.reasonSaving' : 'saved.reasonSave')),
+            h('span', { key: 'status', role: 'status' }, status),
+          ]),
+        ]),
+      ]);
+    }
+
+    function ReadingPane({ item, article, paneNotice, nowMs, t, focusMode, onToggleFocus, onClose, onRetry, onOpenOriginal, onOpenUrl, onSummarize, onToggleRead, onCopyLink, onSave, onSaveNote, onPrevious, onNext, scrollRef, onScroll, fontSize, onFontSize, loadAnalysis, controlAnalysis, navigationButton }) {
       const matches = article !== null && article.itemId === item.id;
       const status = matches ? article.status : 'loading';
       const data = matches ? article.data : null;
@@ -3339,6 +3707,7 @@ window.__ModuleLoader__.load({
       const linkAvailable = link !== '';
       return h('aside', { className: 'dsh-feeds-pane', 'aria-label': t('pane.label'), 'aria-busy': loading }, [
         h('div', { key: 'head', className: 'dsh-feeds-paneHead' }, [
+          focusMode ? navigationButton : null,
           h('button', {
             key: 'back',
             type: 'button',
@@ -3365,15 +3734,6 @@ window.__ModuleLoader__.load({
             onClick: onClose,
           }, h(CloseIcon)),
         ]),
-        h('div',{key:'navigation',className:'dsh-feeds-paneNavigation'},[
-          h('button',{key:'prev',type:'button',className:'dsh-feeds-smallButton',onClick:onPrevious},t('pane.previous')),
-          h('div',{key:'font-controls',className:'dsh-feeds-paneFontControls',role:'group','aria-label':t('reader.font')},[
-            h('button',{key:'smaller',type:'button',className:'dsh-feeds-smallButton','aria-label':t('reader.fontDecrease'),title:t('reader.fontDecrease'),disabled:fontSize<=14,onClick:()=>onFontSize(fontSize-1)},'A−'),
-            h('output',{key:'size',className:'dsh-feeds-fontValue','aria-live':'polite'},`${fontSize}px`),
-            h('button',{key:'larger',type:'button',className:'dsh-feeds-smallButton','aria-label':t('reader.fontIncrease'),title:t('reader.fontIncrease'),disabled:fontSize>=28,onClick:()=>onFontSize(fontSize+1)},'A+'),
-          ]),
-          h('button',{key:'next',type:'button',className:'dsh-feeds-smallButton',onClick:onNext},t('pane.next')),
-        ]),
         h('div', { key: 'scroll', className: 'dsh-feeds-paneScroll', ref:scrollRef, onScroll },
           h('div', { className: 'dsh-feeds-paneInner' }, [
             h('h2', { key: 'title', className: 'dsh-feeds-paneTitle' }, title),
@@ -3382,7 +3742,7 @@ window.__ModuleLoader__.load({
               : h('p', { key: 'byline', className: 'dsh-feeds-paneByline' }, t('pane.by', { author })),
             h('div',{key:'reading-meta',className:'dsh-feeds-paneByline'},ready ? t('pane.contentSource.'+data.contentSource) : ''),
             h('div', { key: 'actions', className: 'dsh-feeds-paneActions' }, [
-              h('button',{key:'save',type:'button',className:'dsh-feeds-paneAction','aria-pressed':item.saved===true,onClick:onSave},t(item.saved?'saved.remove':'saved.label')),
+              h('button',{key:'save',type:'button',className:'dsh-feeds-paneAction','aria-pressed':item.saved===true,onClick:onSave},t(item.saved?'saved.remove':'saved.add')),
 
               h('button', {
                 key: 'open',
@@ -3391,6 +3751,22 @@ window.__ModuleLoader__.load({
                 disabled: !linkAvailable,
                 onClick: onOpenOriginal,
               }, [h(ExternalIcon, { key: 'icon' }), h('span', { key: 'label' }, t('pane.open'))]),
+              h('details', { key: 'more', className: 'dsh-feeds-moreMenu' }, [
+                h('summary', { key: 'toggle' }, t('reader.more')),
+                h('div', { key: 'options', className: 'dsh-feeds-menuOptions' }, [
+        h('div',{key:'navigation',className:'dsh-feeds-paneNavigation'},[
+          h('button',{key:'prev',type:'button',className:'dsh-feeds-smallButton',title:t('pane.previous'),'aria-label':t('pane.previous'),onClick:onPrevious},'←'),
+          h('details', { key: 'font-settings', className: 'dsh-feeds-readingOptions' }, [
+            h('summary', { key: 'label' }, t('reader.font')),
+            h('div',{key:'font-controls',className:'dsh-feeds-paneFontControls',role:'group','aria-label':t('reader.font')},[
+            h('button',{key:'smaller',type:'button',className:'dsh-feeds-smallButton','aria-label':t('reader.fontDecrease'),title:t('reader.fontDecrease'),disabled:fontSize<=14,onClick:()=>onFontSize(fontSize-1)},'A−'),
+            h('output',{key:'size',className:'dsh-feeds-fontValue','aria-live':'polite'},`${fontSize}px`),
+            h('button',{key:'larger',type:'button',className:'dsh-feeds-smallButton','aria-label':t('reader.fontIncrease'),title:t('reader.fontIncrease'),disabled:fontSize>=28,onClick:()=>onFontSize(fontSize+1)},'A+'),
+            ]),
+          ]),
+          h('button',{key:'next',type:'button',className:'dsh-feeds-smallButton',title:t('pane.next'),'aria-label':t('pane.next'),onClick:onNext},'→'),
+        ]),
+
               commentsAvailable ? h('button', {
                 key: 'comments',
                 type: 'button',
@@ -3416,7 +3792,10 @@ window.__ModuleLoader__.load({
                 disabled: !linkAvailable,
                 onClick: onCopyLink,
               }, [h(CopyIcon, { key: 'icon' }), h('span', { key: 'label' }, t('pane.copyLink'))]),
+                ]),
+              ]),
             ]),
+            item.saved ? h(FavoriteNote, { key: `note:${item.id}`, item, onSaveNote, t }) : null,
             ready && summaryFallback ? h('button',{key:'retry-extraction',type:'button',className:'dsh-feeds-smallButton',onClick:onRetry},t('pane.retryFull')) : null,
             noticeText === ''
               ? null
@@ -3443,19 +3822,8 @@ window.__ModuleLoader__.load({
                   imageCount > 0
                     ? h('p', { key: 'image-count', className: 'dsh-feeds-paneNotice' }, t('pane.imageCount', { count: imageCount }))
                     : null,
-                  hasBlocks
-                    ? h('div', { key: 'blocks', className: 'dsh-feeds-paneBody' }, blocks.map((block, index) => h(ArticleBlock, {
-                      key: index,
-                      block,
-                      t,
-                    })))
-                    : paragraphs.length === 0
-                      ? h('p', { key: 'empty', className: 'dsh-feeds-paneNotice' },
-                        noArticleBody ? t('pane.summaryOnlyBody') : t('pane.empty'))
-                      : h('div', { key: 'paragraphs', className: 'dsh-feeds-paneBody' }, paragraphs.map((lines, index) => h('p', {
-                        key: index,
-                        className: 'dsh-feeds-paneParagraph',
-                      }, paragraphChildren(lines)))),
+                  ready && noArticleBody ? h('p', { key: 'empty', className: 'dsh-feeds-paneNotice' }, t('pane.summaryOnlyBody'))
+                    : ready ? h(AssistedContent, { key: data.item.id, data, loadAnalysis, controlAnalysis, t }) : null,
                 ]),
           ])),
       ]);
@@ -4034,7 +4402,7 @@ window.__ModuleLoader__.load({
       const helpers = React.useRef(props);
       helpers.current = props;
       const prefs = React.useMemo(() => readStoredPrefs() || {}, []);
-      const [snapshot, setSnapshot] = React.useState(null);
+      const [snapshot, setSnapshot] = React.useState(()=>readStoredNavigation());
       const [status, setStatus] = React.useState('loading');
       const [boot, setBoot] = React.useState(0);
       const [category, setCategory] = React.useState(prefs.category || ALL_CATEGORIES);
@@ -4046,13 +4414,16 @@ window.__ModuleLoader__.load({
       const [savedOnly, setSavedOnly] = React.useState(prefs.savedOnly === true);
       const [density, setDensity] = React.useState(prefs.density === 'compact' ? 'compact' : 'summary');
       const [fontSize, setFontSize] = React.useState(prefs.fontSize || 17);
-      const [groupBySource,setGroupBySource] = React.useState(prefs.groupBySource !== false);
+      const [groupBySource,setGroupBySource] = React.useState(prefs.groupBySource === true);
       const [expandedGroups,setExpandedGroups] = React.useState({});
       const [readMode, setReadMode] = React.useState(prefs.readMode || 'delay');
       const [selected, setSelected] = React.useState(prefs.selectedItem || null);
       const [article, setArticle] = React.useState({itemId:null,status:'idle',data:null});
       const [articleRetry, setArticleRetry] = React.useState({id:null,n:0});
       const [focusMode, setFocusMode] = React.useState(false);
+      const [navHidden,setNavHidden] = React.useState(prefs.navHidden === true);
+      const [navDrawerOpen,setNavDrawerOpen] = React.useState(false);
+      const [compactNav,setCompactNav] = React.useState(()=>Number(window.innerWidth)>0&&window.innerWidth<=1200);
       const [loading, setLoading] = React.useState(false);
       const [loadingMore, setLoadingMore] = React.useState(false);
       const [page, setPage] = React.useState({total:null,nextCursor:null});
@@ -4063,6 +4434,9 @@ window.__ModuleLoader__.load({
       const [paneNotice, setPaneNotice] = React.useState(null);
       const [markAll, setMarkAll] = React.useState(null);
       const [helpOpen, setHelpOpen] = React.useState(false);
+      const [keyBindings,setKeyBindings] = React.useState(()=>normalizeShortcuts(prefs.shortcuts));
+      const [recording,setRecording] = React.useState(null);
+      const [shortcutError,setShortcutError] = React.useState('');
       const [failedOnly, setFailedOnly] = React.useState(false);
       const [busyFeeds, setBusyFeeds] = React.useState(() => new Set());
       const [removingId, setRemovingId] = React.useState(null);
@@ -4083,6 +4457,8 @@ window.__ModuleLoader__.load({
       const metaVersion = React.useRef(0);
       const pendingMutations = React.useRef(0);
       const metaRevision = React.useRef(null);
+      const latestListError = React.useRef(false);
+      latestListError.current = listError;
       const controllers = React.useRef(new Set());
       const cache = React.useRef(new Map());
       const rows = React.useRef(new Map());
@@ -4093,6 +4469,11 @@ window.__ModuleLoader__.load({
       const scrollRef = React.useRef(null);
       const readerRef = React.useRef(null);
       const searchRef = React.useRef(null);
+      const rootRef = React.useRef(null);
+      const dialogRef = React.useRef(null);
+      const shortcutTriggerRef = React.useRef(null);
+      const navRef = React.useRef(null);
+      const navId = React.useRef("dsh-feeds-nav-"+Math.random().toString(36).slice(2));
       const commandRef = React.useRef(null);
       const addUrlRef = React.useRef(null);
       const importPathRef = React.useRef(null);
@@ -4116,7 +4497,7 @@ window.__ModuleLoader__.load({
       const filterKey = JSON.stringify([category,feedId,query,unreadOnly,savedOnly]);
       const activeFilter = React.useRef(filterKey);
       activeFilter.current = filterKey;
-      const readPrefs = () => ({category,feedId,mode,unreadOnly,savedOnly,density,fontSize,readMode,groupBySource,
+      const readPrefs = () => ({layoutVersion:2,category,feedId,mode,unreadOnly,savedOnly,density,fontSize,readMode,groupBySource,shortcuts:keyBindings,navHidden,
         selectedItem:selectedItem ? {...selectedItem,summary:''} : null,
         positions:positions.current,listPosition:listPosition.current});
       prefState.current = readPrefs;
@@ -4128,7 +4509,7 @@ window.__ModuleLoader__.load({
         if (keys.length > 50) delete positions.current[keys[0]];
         setPersistTick(value => value + 1);
       };
-      const closePane = () => {rememberScroll();setSelected(null);setFocusMode(false);setPaneNotice(null);};
+      const closePane = () => {rememberScroll();setSelected(null);setFocusMode(false);setPaneNotice(null);setNavDrawerOpen(false);};
       /** Apply in-flight optimistic read/saved decisions over freshly loaded rows. */
       const applyPendingOverlay = list => {
         const pending=pendingOverlay.current;
@@ -4170,8 +4551,9 @@ window.__ModuleLoader__.load({
         // Only structural changes (refresh completion / source set) reset pagination
         // and scroll; unread/saved counter changes must not discard loaded pages.
         const revision=JSON.stringify([next.lastRefreshAt,next.categories.flatMap(group=>group.feeds.map(feed=>[feed.id,feed.lastFetched,feed.error]))]);
-        if(metaRevision.current !== null && revision !== metaRevision.current)setEpoch(value=>value+1);
+        if((metaRevision.current !== null && revision !== metaRevision.current)||latestListError.current)setEpoch(value=>value+1);
         metaRevision.current=revision;
+        cacheNavigation(next);
         setSnapshot(current=>({...next,items:current?.items || []}));
       };
       const beginMutation=()=>{metaVersion.current++;pendingMutations.current++;};
@@ -4210,6 +4592,19 @@ window.__ModuleLoader__.load({
         // keep the row visible until the next explicit reload or filter change.
         if(unreadOnly&&unread===false&&options.auto!==true)setEpoch(value=>value+1);
       };
+      const saveNote = async (item, note) => {
+        const token = (operations.current.get(`save:${item.id}`) || 0) + 1;
+        operations.current.set(`save:${item.id}`, token);
+        beginMutation();
+        try {
+          const result = await helpers.current.saveItems?.([item.id], true, note);
+          if (!result?.ok) throw new Error(result?.error?.message || t('saved.failed'));
+          if (!alive.current || operations.current.get(`save:${item.id}`) !== token) return;
+          const value = note.trim();
+          setSnapshot(current => current ? { ...current, items: current.items.map(row => row.id === item.id ? { ...row, note: value } : row) } : current);
+          setSelected(current => current?.id === item.id ? { ...current, note: value } : current);
+        } finally { endMutation(); }
+      };
       const saveItem = async item => {
         if (!item) return;
         const saved = !item.saved;
@@ -4220,9 +4615,9 @@ window.__ModuleLoader__.load({
           setSnapshot(current => {
             if (!current) return current;
             const previous = current.items.find(row => row.id === item.id)?.saved ?? item.saved === true;
-            return {...current,items:current.items.map(row => row.id === item.id ? {...row,saved:value} : row),stats:{...current.stats,saved:Math.max(0,(current.stats.saved || 0) + (previous === value ? 0 : value ? 1 : -1))}};
+            return {...current,items:current.items.map(row => row.id === item.id ? {...row,saved:value,note:value?(row.note || item.note || ''):''} : row),stats:{...current.stats,saved:Math.max(0,(current.stats.saved || 0) + (previous === value ? 0 : value ? 1 : -1))}};
           });
-          setSelected(current => current?.id === item.id ? {...current,saved:value} : current);
+          setSelected(current => current?.id === item.id ? {...current,saved:value,note:value?(current.note || item.note || ''):''} : current);
         };
         beginMutation();change(saved);
         let ok = false;
@@ -4598,26 +4993,27 @@ window.__ModuleLoader__.load({
         const timer=setTimeout(()=>setQuery(search.trim()),180);return()=>clearTimeout(timer);
       },[search]);
       React.useEffect(() => {
-        if(status!=='ready'||mode!==MODE_FEED)return;
+        if(!snapshot||mode!==MODE_FEED)return;
         const c=new AbortController();setPage({total:null,nextCursor:null});
         void loadPage(false,c.signal,filterKey);
         return()=>c.abort();
-      },[filterKey,status,mode,epoch]);
+      },[filterKey,Boolean(snapshot),mode,epoch]);
       React.useEffect(() => {
-        if(status!=='ready'||!visible)return;
+        if(!snapshot||!visible)return;
         let timer;const c=controller();let stopped=false;
         const poll=async()=>{
           try{
             const next=await fetchMeta(c.signal);
             if(stopped||c.signal.aborted||!alive.current)return;
             commitMeta(next);
+            setStatus('ready');
             if(snapshot?.refreshing&&!next.refreshing)setEpoch(value=>value+1);
             timer=setTimeout(poll,next.refreshing?2000:30000);
           }catch{if(!stopped&&!c.signal.aborted)timer=setTimeout(poll,5000);}
         };
-        timer=setTimeout(poll,snapshot?.refreshing?2000:30000);
+        timer=setTimeout(poll,status!=='ready'?5000:snapshot?.refreshing?2000:30000);
         return()=>{stopped=true;clearTimeout(timer);c.abort();controllers.current.delete(c);};
-      },[status,visible,snapshot?.refreshing]);
+      },[status,Boolean(snapshot),visible,snapshot?.refreshing]);
       React.useEffect(() => {
         if(typeof document==='undefined')return;
         const change=()=>{setVisible(document.visibilityState!=='hidden');if(document.visibilityState!=='hidden')setClock(Date.now());};
@@ -4642,7 +5038,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {if(newCategoryForm.open)newCategoryRef.current?.focus?.();},[newCategoryForm.open]);
       React.useEffect(() => {if(categoryAction?.mode==='rename')categoryRenameRef.current?.focus?.();},[categoryAction?.name,categoryAction?.mode]);
       React.useEffect(() => {if(sourceNewCategory)sourceNewRef.current?.focus?.();},[sourceNewCategory?.feedId]);
-      React.useEffect(() => {persist();},[category,feedId,mode,unreadOnly,savedOnly,density,fontSize,readMode,groupBySource,selected?.id]);
+      React.useEffect(() => {persist();},[category,feedId,mode,unreadOnly,savedOnly,density,fontSize,readMode,groupBySource,selected?.id,keyBindings,navHidden]);
       React.useEffect(() => {
         if (persistTick === 0) return () => {};
         const timer = setTimeout(persist, 300);
@@ -4719,34 +5115,108 @@ window.__ModuleLoader__.load({
         const next=i<0?(delta>0?0:items.length-1):Math.max(0,Math.min(items.length-1,i+delta));
         selectItem(items[next], { reveal: true });
       };
-      shortcuts.current={move,open:()=>selectedItem&&openUrl(selectedItem.link),toggle:()=>selectedItem&&void markItem(selectedItem,!selectedItem.unread),refresh:()=>void refreshNow(),escape:()=>{if(helpOpen)setHelpOpen(false);else if(selectedItem)closePane();else setSearch('');}};
+      const drawerNav=compactNav||focusMode;
+      const navShown=drawerNav?navDrawerOpen:!navHidden;
+      const toggleNavigation=()=>{if(drawerNav)setNavDrawerOpen(value=>!value);else setNavHidden(value=>!value);};
+      const navigationButton=h('button',{key:'navigation',type:'button',className:'dsh-feeds-navButton','data-nav-toggle':true,
+        'aria-label':t(navShown?'nav.close':'nav.open'),title:t('nav.toggle')+(keyBindings.navigation?' ('+shortcutLabel(keyBindings.navigation)+')':''),'aria-expanded':navShown,'aria-controls':navId.current,onClick:toggleNavigation},
+        h('svg',{width:18,height:18,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,'aria-hidden':true},h('path',{d:'M4 6h16M4 12h16M4 18h16'})));
+      React.useEffect(()=>{
+        let last=compactNav;
+        const measure=()=>{const width=rootRef.current?.clientWidth||window.innerWidth;if(!Number.isFinite(width)||width<=0)return;const next=width<=1200;if(next!==last){last=next;setCompactNav(next);setNavDrawerOpen(false);}};
+        measure();
+        const observer=typeof window.ResizeObserver==='function'?new window.ResizeObserver(measure):null;
+        if(rootRef.current)observer?.observe(rootRef.current);
+        window.addEventListener?.('resize',measure);
+        return()=>{observer?.disconnect();window.removeEventListener?.('resize',measure);};
+      },[]);
+      React.useEffect(()=>{setNavDrawerOpen(false);},[focusMode]);
+      React.useEffect(()=>{
+        if(!drawerNav||!navShown)return;
+        rootRef.current?.querySelectorAll?.('.dsh-feeds-moreMenu[open]').forEach(menu=>menu.removeAttribute('open'));
+        navRef.current?.querySelector?.('button')?.focus();
+        return()=>{const buttons=rootRef.current?.querySelectorAll?.('[data-nav-toggle]');const target=buttons&&Array.from(buttons).find(node=>node.getClientRects().length);(target||rootRef.current)?.focus?.();};
+      },[drawerNav,navShown]);
+      const closeShortcuts = () => {setHelpOpen(false);setRecording(null);setShortcutError('');};
+      const recordShortcut = event => {
+        if(event.isComposing||event.keyCode===229)return;
+        if(event.key==='Tab'){setRecording(null);return;}
+        event.preventDefault();event.stopPropagation();
+        if(event.key==='Escape'){setRecording(null);setShortcutError('');return;}
+        const key=shortcutOf(event);
+        if(!key||event.repeat)return;
+        const conflict=Object.keys(keyBindings).find(action=>action!==recording&&keyBindings[action]===key);
+        if(conflict){setShortcutError(t('keys.conflict',{key:shortcutLabel(key),action:t(SHORTCUT_LABELS[conflict])}));return;}
+        if(!validShortcut(key)){setShortcutError(t('keys.reserved'));return;}
+        setKeyBindings(current=>({...current,[recording]:key}));setRecording(null);setShortcutError('');
+      };
+      const scrollReading = (delta,page=false) => {
+        const node=selectedItem?readerRef.current:scrollRef.current;
+        if(!node)return;
+        const distance=delta*(page?Math.max(120,(node.clientHeight||600)*0.85):Math.max(48,fontSize*3));
+        if(typeof node.scrollBy==='function')node.scrollBy({top:distance,behavior:'auto'});
+        else node.scrollTop=Math.max(0,node.scrollTop+distance);
+        rememberScroll();
+      };
+      shortcuts.current={bindings:keyBindings,helpOpen,recording,mode,navDrawerOpen:drawerNav&&navShown,navigation:toggleNavigation,
+        scrollUp:()=>scrollReading(-1),scrollDown:()=>scrollReading(1),pageUp:()=>scrollReading(-1,true),pageDown:()=>scrollReading(1,true),
+        next:()=>move(1),previous:()=>move(-1),open:()=>selectedItem&&openUrl(selectedItem.link),
+        read:()=>selectedItem&&void markItem(selectedItem,!selectedItem.unread),save:()=>selectedItem&&void saveItem(selectedItem),
+        focus:()=>selectedItem&&setFocusMode(value=>!value),refresh:()=>void refreshNow(),
+        search:()=>{setFocusMode(false);setTimeout(()=>searchRef.current?.focus(),0);},
+        escape:()=>{if(helpOpen)closeShortcuts();else if(drawerNav&&navShown)setNavDrawerOpen(false);else if(focusMode)setFocusMode(false);else if(selectedItem)closePane();else setSearch('');},
+      };
+      React.useEffect(()=>{
+        if(!helpOpen)return;
+        const previous=shortcutTriggerRef.current || (typeof document!=='undefined'?document.activeElement:null);
+        dialogRef.current?.querySelector?.('button')?.focus();
+        return()=>{if(previous?.isConnected&&(!previous.getClientRects||previous.getClientRects().length))previous.focus?.();else rootRef.current?.focus?.();};
+      },[helpOpen]);
       React.useEffect(() => {
         if(typeof window.addEventListener!=='function')return;
         const keydown=event=>{
-          if(event.metaKey||event.ctrlKey||event.altKey||isEditableTarget(event.target)||event.defaultPrevented)return;
+          const root=rootRef.current,action=shortcuts.current;
+          if(!root||event.defaultPrevented||event.isComposing||event.keyCode===229||document.visibilityState==='hidden')return;
+          if(root.getClientRects&&root.getClientRects().length===0)return;
+          // Do not take keys from the DSH composer or another panel.
+          if(root.contains&&!root.contains(event.target)&&!['BODY','HTML'].includes(event.target?.tagName))return;
+          if(action.helpOpen){
+            if(event.key==='Escape'){event.preventDefault();if(action.recording){setRecording(null);setShortcutError('');}else action.escape();}
+            if(event.key==='Tab'){
+              const nodes=dialogRef.current?.querySelectorAll?.('button:not(:disabled),[tabindex="0"]');
+              if(nodes?.length){const first=nodes[0],last=nodes[nodes.length-1];
+                if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+                else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+              }
+            }
+            return;
+          }
+          if(action.navDrawerOpen){
+            if(event.key==='Escape'){event.preventDefault();action.escape();return;}
+            if(event.key==='Tab'){
+              const nodes=navRef.current?.querySelectorAll?.('button:not(:disabled),summary,[tabindex="0"]');
+              if(nodes?.length){const first=nodes[0],last=nodes[nodes.length-1];
+                if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+                else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+              }
+            }
+            if(!isEditableTarget(event.target)&&shortcutOf(event)===action.bindings.navigation){event.preventDefault();if(!event.repeat)action.navigation();}
+            return;
+          }
+          if(action.mode!==MODE_FEED||isEditableTarget(event.target))return;
+          if(event.key==='Escape'&&!event.ctrlKey&&!event.altKey&&!event.metaKey){event.preventDefault();action.escape();return;}
           const tag=event.target?.tagName?.toUpperCase();
-          const isControl=['BUTTON','A','SELECT','SUMMARY'].includes(tag);
-          const rowTitle=event.target?.dataset?.feedsRowTitle!==undefined;
-          if(isControl&&(event.key==='Enter'||event.key===' '||event.key==='Spacebar')&&!rowTitle)return;
-          const k=event.key,action=shortcuts.current;
-          if(k==='j'||k==='ArrowDown'){event.preventDefault();action.move(1);}
-          else if(k==='k'||k==='ArrowUp'){event.preventDefault();action.move(-1);}
-          else if(k==='Enter'){event.preventDefault();action.open();}
-          else if(k==='m'||k==='M')action.toggle();
-          else if(k==='/'){event.preventDefault();searchRef.current?.focus();}
-          else if(k==='r'||k==='R'){event.preventDefault();action.refresh();}
-          else if(k==='Escape')action.escape();
+          if(tag==='SELECT')return;
+          const isControl=['BUTTON','A','SUMMARY'].includes(tag);
+          if(isControl&&['Enter',' ','Spacebar'].includes(event.key)&&event.target?.dataset?.feedsRowTitle===undefined&&!event.ctrlKey&&!event.altKey&&!event.metaKey)return;
+          const id=Object.keys(action.bindings).find(id=>action.bindings[id]&&action.bindings[id]===shortcutOf(event));
+          if(!id)return;
+          event.preventDefault();
+          if(event.repeat&&!['scrollUp','scrollDown','pageUp','pageDown'].includes(id))return;
+          action[id]();
         };window.addEventListener('keydown',keydown);return()=>window.removeEventListener('keydown',keydown);
       },[]);
       const button=(key,label,onClick,extra={})=>h('button',{key,type:'button',className:'dsh-feeds-smallButton',onClick,...extra},label);
-      const chips=[];
-      if(snapshot&&mode===MODE_FEED){
-        chips.push(h(FilterChip,{key:'all',selected:category===ALL_CATEGORIES&&!feedId,onClick:()=>resetFilters()},t('filter.all')));
-        for(const entry of snapshot.categories)chips.push(h(FilterChip,{key:entry.name,selected:category===entry.name&&!feedId,onClick:()=>{closePane();setCategory(entry.name);setFeedId(null);}},`${categoryLabel(entry.name,t)}${entry.unread?' '+entry.unread:''}`));
-        chips.push(h(FilterChip,{key:'unread',selected:unreadOnly,onClick:()=>setUnreadOnly(v=>!v)},t('filter.unread')));
-        chips.push(h(FilterChip,{key:'saved',selected:savedOnly,onClick:()=>setSavedOnly(v=>!v)},t('saved.label')));
-        if(feedId)chips.push(h(FilterChip,{key:'source',selected:true,onClick:()=>{closePane();setFeedId(null);}},`${allFeeds.find(feed=>feed.id===feedId)?.title||feedId} ×`));
-      }
       const settings=h('details',{key:'settings',className:'dsh-feeds-settings'},[
         h('summary',{key:'label'},t('reader.settings')),
         h('div',{key:'options',className:'dsh-feeds-settingsOptions'},[
@@ -4756,38 +5226,60 @@ window.__ModuleLoader__.load({
           h('label',{key:'read'},[t('reader.readMode'),h('select',{value:readMode,onChange:e=>setReadMode(e.currentTarget.value)},['delay','open','manual'].map(value=>h('option',{key:value,value},t(`reader.read.${value}`))))]),
         ]),
       ]);
+      const scopeTitle = mode === MODE_SOURCES ? t('mode.sources') : savedOnly ? t('saved.label')
+        : selectedFeed?.title || (category !== ALL_CATEGORIES ? categoryLabel(category,t) : unreadOnly ? t('filter.unread') : t('filter.all'));
       const head=h('div',{className:'dsh-feeds-header'},h('div',{className:'dsh-feeds-headerInner'},[
         h('div',{key:'top',className:'dsh-feeds-titleRow'},[
+          mode===MODE_FEED?navigationButton:null,
           h('div',{key:'title',className:'dsh-feeds-titleBlock'},[
-            h('h1',{key:'h',className:'dsh-feeds-title'},t('view.title')),
-            snapshot?h('p',{key:'stats',className:'dsh-feeds-subtitle'},t('stats.overview',{feeds:snapshot.stats.feeds,items:snapshot.stats.items,unread:snapshot.stats.unread})):null,
+            h('h1',{key:'h',className:'dsh-feeds-title',title:scopeTitle},scopeTitle),
           ]),
+          mode===MODE_FEED?h('div',{key:'search',className:'dsh-feeds-search'},[
+            h(SearchIcon,{key:'icon'}),h('input',{key:'field',ref:searchRef,type:'search',className:'dsh-feeds-input',value:search,placeholder:t('search.placeholder'),'aria-label':t('search.label'),onChange:e=>{closePane();setSearch(e.currentTarget.value);}}),
+            search?button('clear','×',()=>{setSearch('');setQuery('');},{'aria-label':t('search.clear')}):null,
+          ]):null,
           h('div',{key:'actions',className:'dsh-feeds-actions'},[
-            h(SegmentedControl,{key:'mode',value:mode,t,onChange:value=>{if(value!==MODE_FEED)closePane();setMode(value);}}),settings,
-            h('div',{key:'helpWrap',className:'dsh-feeds-helpWrap'},[
-              button('help','?',()=>setHelpOpen(v=>!v),{'aria-label':t('help.label'),'aria-expanded':helpOpen}),
-                  ]),
-            button('refresh',refreshing?t('view.refreshing'):t('refresh.button'),()=>void refreshNow(),{disabled:refreshing||status!=='ready'}),
+            mode===MODE_SOURCES?button('back',t('reader.return'),()=>setMode(MODE_FEED)):null,
+            button('refresh',refreshing?'…':'↻',()=>void refreshNow(),{disabled:refreshing||status!=='ready','aria-label':t('refresh.button'),title:refreshing?t('view.refreshing'):t('refresh.button')}),
+            h('details',{key:'more',className:'dsh-feeds-moreMenu'},[
+              h('summary',{key:'label','aria-label':t('reader.more')},'⋯'),
+              h('div',{key:'options',className:'dsh-feeds-menuOptions'},[
+                settings,
+                button('manage',t('mode.sources'),()=>{closePane();setMode(MODE_SOURCES);}),
+                button('help',t('help.label'),event=>{const menu=event?.currentTarget?.closest?.('details');shortcutTriggerRef.current=menu?.querySelector('summary');menu?.removeAttribute('open');setHelpOpen(true);},{'aria-expanded':helpOpen}),
+                mode===MODE_FEED?button('reset',t('filter.reset'),()=>resetFilters()):null,
+                snapshot?h('small',{key:'fresh',role:'status'},refreshing?(snapshot.progress?t('view.refreshingProgress',snapshot.progress):t('view.refreshing')):t(snapshot.lastRefreshAt?'stats.lastRefresh':'stats.lastRefreshNever',{time:relativeTimeOf(snapshot.lastRefreshAt,clock,t)})):null,
+              ]),
+            ]),
           ]),
         ]),
-        snapshot?h('div',{key:'fresh',className:'dsh-feeds-refreshInfo',role:'status'},refreshing?(snapshot.progress?t('view.refreshingProgress',snapshot.progress):t('view.refreshing')):t(snapshot.lastRefreshAt? 'stats.lastRefresh':'stats.lastRefreshNever',{time:relativeTimeOf(snapshot.lastRefreshAt,clock,t)})):null,
-        mode===MODE_FEED?h('div',{key:'search',className:'dsh-feeds-search'},[
-          h(SearchIcon,{key:'icon'}),h('input',{key:'field',ref:searchRef,type:'search',className:'dsh-feeds-input',value:search,placeholder:t('search.placeholder'),'aria-label':t('search.label'),onChange:e=>{closePane();setSearch(e.currentTarget.value);}}),
-          search?button('clear','×',()=>{setSearch('');setQuery('');},{'aria-label':t('search.clear')}):null,
-        ]):null,
-        chips.length?h('div',{key:'filters',className:'dsh-feeds-filters'},chips):null,
-        mode===MODE_FEED&&(feedId||category!==ALL_CATEGORIES||unreadOnly||savedOnly||query)?h('div',{key:'filter-state',className:'dsh-feeds-filterSummary',role:'status'},[
-          h('span',{key:'scope'},[selectedFeed?.title|| (category!==ALL_CATEGORIES?categoryLabel(category,t):t('filter.all')),unreadOnly?t('filter.unread'):null,savedOnly?t('saved.label'):null,query?t('filter.searchTerm',{query}):null].filter(Boolean).join(' · ')),
-          button('reset',t('filter.reset'),()=>resetFilters()),
-        ]):null,
         notice?h('p',{key:'notice',className:'dsh-feeds-notice',role:'alert'},notice):null,
       ]));
+        const nav=navShown?h('nav',{key:'nav',id:navId.current,ref:navRef,className:'dsh-feeds-nav'+(drawerNav?' isDrawer':''),'aria-label':t('nav.label'),role:drawerNav?'dialog':undefined,'aria-modal':drawerNav?true:undefined},[
+          drawerNav?h('div',{key:'nav-head',className:'dsh-feeds-navHead'},[h('strong',{key:'title'},t('nav.title')),button('close-nav','×',()=>setNavDrawerOpen(false),{'aria-label':t('nav.close')})]):null,
+          h('div',{key:'queues',className:'dsh-feeds-navQueues'},[
+            button('all',t('filter.all'),()=>resetFilters(),{'aria-current':!feedId&&category===ALL_CATEGORIES&&!unreadOnly&&!savedOnly?'page':undefined}),
+            button('unread',`${t('filter.unread')} ${(snapshot?.stats.unread||0)}`,()=>{closePane();setCategory(ALL_CATEGORIES);setFeedId(null);setUnreadOnly(true);setSavedOnly(false);setSearch('');setQuery('');},{'aria-current':unreadOnly?'page':undefined}),
+            button('saved',`${t('saved.label')} ${snapshot?.stats.saved||0}`,()=>{closePane();setCategory(ALL_CATEGORIES);setFeedId(null);setUnreadOnly(false);setSavedOnly(true);setSearch('');setQuery('');},{'aria-current':savedOnly?'page':undefined}),
+          ]),
+          ...(snapshot?.categories||[]).map(group=>h('details',{key:group.name,open:category===group.name},[
+            h('summary',{key:'name'},h('button',{type:'button',className:'dsh-feeds-navCategory','aria-current':category===group.name&&!feedId?'page':undefined,onClick:event=>{
+              event.preventDefault();closePane();setCategory(group.name);setFeedId(null);setUnreadOnly(false);setSavedOnly(false);setSearch('');setQuery('');
+            }},[h('span',{key:'text'},categoryLabel(group.name,t)),h('span',{key:'count'},String(group.unread||''))])),
+            ...group.feeds.map(feed=>h('button',{key:feed.id,type:'button','data-feed-id':feed.id,className:`dsh-feeds-navSource${feedId===feed.id?' isSelected':''}`,onClick:()=>onlySource(feed),title:feed.title},[
+              h('span',{key:'title',className:'dsh-feeds-navSourceName'},h('span',{key:'text'},feed.title)),feed.unread?h('span',{key:'count'},String(feed.unread)):null,
+            ])),
+          ])),
+          !snapshot?h('p',{key:'pending',className:'dsh-feeds-notice'},t('nav.waiting')):null,
+          !snapshot?button('retry-nav',t('view.retry'),()=>setBoot(value=>value+1)):null,
+          button('manage',t('mode.sources'),()=>{closePane();setMode(MODE_SOURCES);}),
+        ]):null;
       let body;
-      if(status==='error')body=h('div',{className:'dsh-feeds-empty'},[
+      if(status==='error'&&!snapshot)body=h('div',{className:'dsh-feeds-empty'},[
         h('h2',{key:'title'},t('view.hostUnavailable')),h('p',{key:'explain'},t('view.hostUnavailableText')),
         button('retry',t('view.retry'),()=>setBoot(v=>v+1)),
       ]);
-      else if(status==='loading'||!snapshot)body=h(ListSkeleton,{t});
+      else if(!snapshot)body=h(ListSkeleton,{t});
       else if(mode===MODE_SOURCES){
         const categoryNames=snapshot.categories.map(group=>group.name);
         const groups=snapshot.categories
@@ -4814,20 +5306,6 @@ window.__ModuleLoader__.load({
         ]));
       }
       else {
-        const nav=h('nav',{key:'nav',className:'dsh-feeds-nav','aria-label':t('nav.label')},[
-          h('div',{key:'queues',className:'dsh-feeds-navQueues'},[
-            button('all',t('filter.all'),()=>resetFilters()),
-            button('unread',`${t('filter.unread')} ${snapshot.stats.unread}`,()=>{closePane();setCategory(ALL_CATEGORIES);setFeedId(null);setUnreadOnly(true);setSavedOnly(false);setSearch('');setQuery('');}),
-            button('saved',`${t('saved.label')} ${snapshot.stats.saved||0}`,()=>{closePane();setCategory(ALL_CATEGORIES);setFeedId(null);setUnreadOnly(false);setSavedOnly(true);setSearch('');setQuery('');}),
-          ]),
-          ...snapshot.categories.map(group=>h('details',{key:group.name,open:category===group.name},[
-            h('summary',{key:'name'},`${categoryLabel(group.name,t)} · ${group.feeds.length}`),
-            ...group.feeds.map(feed=>h('button',{key:feed.id,type:'button','data-feed-id':feed.id,className:`dsh-feeds-navSource${feedId===feed.id?' isSelected':''}`,onClick:()=>onlySource(feed),title:feed.title},[
-              h('span',{key:'title',className:'dsh-feeds-navSourceName'},h('span',{key:'text'},feed.title)),feed.unread?h('span',{key:'count'},String(feed.unread)):null,
-            ])),
-          ])),
-          button('manage',t('mode.sources'),()=>{closePane();setMode(MODE_SOURCES);}),
-        ]);
         const grouped=[];
         for(const item of items){const key=dayGroupOf(itemTimeOf(item)||0,clock);let group=grouped.at(-1);if(!group||group.key!==key){group={key,items:[]};grouped.push(group);}group.items.push(item);}
         const renderRow=(item,hideSource=false)=>h(FeedRow,{key:item.id,item,hideSource,selected:selected?.id===item.id,nowMs:clock,t,onSelect:selectItem,onToggle:row=>void markItem(row,!row.unread),onFilterSource:onlySource,registerNode:(id,node)=>{if(node)rows.current.set(id,node);else rows.current.delete(id);}});
@@ -4874,17 +5352,22 @@ window.__ModuleLoader__.load({
           page.nextCursor?button('more',loadingMore?t('view.loading'):t('list.more'),()=>void loadPage(true),{disabled:loadingMore||loading,className:'dsh-feeds-loadMore'}):null,
         ]));
         const pane=selectedItem?h(ReadingPane,{
-          key:'pane',item:selectedItem,article,paneNotice,nowMs:clock,t,focusMode,scrollRef:readerRef,onScroll:rememberScroll,fontSize,onFontSize:size=>setFontSize(Math.max(14,Math.min(28,size))),
+          key:'pane',item:selectedItem,article,paneNotice,nowMs:clock,t,focusMode,navigationButton,scrollRef:readerRef,onScroll:rememberScroll,fontSize,loadAnalysis:props.loadAnalysis,controlAnalysis:props.controlAnalysis,onFontSize:size=>setFontSize(Math.max(14,Math.min(28,size))),
           onToggleFocus:()=>setFocusMode(v=>!v),onClose:closePane,
           onRetry:()=>{cache.current.delete(selectedItem.id);setArticleRetry(current=>({id:selectedItem.id,n:current.n+1}));},
           onOpenOriginal:()=>openUrl(selectedItem.link),onOpenUrl:openUrl,onSummarize:()=>void summarize(selectedItem),
-          onToggleRead:()=>void markItem(selectedItem,!selectedItem.unread),onSave:()=>void saveItem(selectedItem),
+          onToggleRead:()=>void markItem(selectedItem,!selectedItem.unread),onSave:()=>void saveItem(selectedItem),onSaveNote:note=>saveNote(selectedItem,note),
           onCopyLink:async()=>{const result=await copyText(selectedItem.link);if(alive.current)setPaneNotice(result==='copied'?'linkCopied':'copyFailed');},
           onPrevious:()=>move(-1),onNext:()=>move(1),
         }):null;
-        body=h('div',{className:'dsh-feeds-readerLayout'},[focusMode?null:nav,h('div',{key:'split',className:`dsh-feeds-bodyInner${pane?' hasPane':''}${focusMode?' isFocused':''}`},[list,pane])]);
+        body=h('div',{key:'split',className:`dsh-feeds-bodyInner${pane?' hasPane':''}${focusMode?' isFocused':''}`},[list,pane]);
       }
-      return h('div',{className:`dsh-feeds-root density-${density}${props.standalone===true?' isStandalone':''}`,style:{'--feeds-font-size':`${fontSize}px`}},head,h('div',{className:'dsh-feeds-body'},body));
+      if(mode===MODE_FEED)body=h('div',{className:'dsh-feeds-readerLayout'},[
+        drawerNav&&navShown?h('button',{key:'nav-backdrop',className:'dsh-feeds-navBackdrop',tabIndex:-1,'aria-label':t('nav.close'),onClick:()=>setNavDrawerOpen(false)}):null,
+        nav,body,
+      ]);
+      const metadataNotice=snapshot&&status==='error'?h('p',{className:'dsh-feeds-metadataNotice',role:'status'},[t('nav.cached'),' ',button('retry-meta',t('view.retry'),()=>setBoot(value=>value+1))]):null;
+      return h('div',{ref:rootRef,tabIndex:-1,className:`dsh-feeds-root density-${density}${props.standalone===true?' isStandalone':''}${focusMode?' isReadingFocused':''}`,style:{'--feeds-font-size':`${fontSize}px`}},focusMode?null:head,metadataNotice,h('div',{className:'dsh-feeds-body'},body),helpOpen?h(ShortcutSettings,{t,bindings:keyBindings,recording,error:shortcutError,dialogRef,onClose:closeShortcuts,onRecord:action=>{setRecording(action);setShortcutError('');},onKey:recordShortcut,onClear:action=>{setKeyBindings(current=>({...current,[action]:''}));setRecording(null);setShortcutError('');},onReset:()=>{setKeyBindings({...DEFAULT_SHORTCUTS});setRecording(null);setShortcutError('');}}):null);
     }
     //#endregion
 
@@ -4957,11 +5440,13 @@ window.__ModuleLoader__.load({
 
         const loadSnapshot = (signal) => callHost('snapshot', {compact:true}, signal);
         const loadItems = (query, signal) => callHost('items', query, signal);
-        const saveItems = (ids, saved) => callHost('save', {ids,saved}, undefined);
+        const saveItems = (ids, saved, note) => callHost('save', {ids,saved,...(note !== undefined ? {note} : {})}, undefined);
         const refreshFeeds = (signal) => callHost('refresh', {}, signal);
         const refreshFeed = (feedId, signal) => callHost('refresh', { feedId }, signal);
         const markItems = (ids, unread) => callHost('mark', { ids, unread }, undefined);
         const loadArticle = (itemId, signal, force=false) => callHost('article', { itemId, force }, signal);
+        const loadAnalysis = (itemId,start,retry,signal,options={}) => callHost('analysis',{itemId,start,retry,...options},signal);
+        const controlAnalysis = payload => callHost('analysis-control',payload,undefined);
         const removeFeed = (feedId) => callHost('remove', { feedId }, undefined);
         const addFeed = (payload) => callHost('add', payload, undefined);
         const updateFeed = (payload) => callHost('update', payload, undefined);
@@ -4981,7 +5466,7 @@ window.__ModuleLoader__.load({
           name: 'main',
           key: 'feeds',
           locale: NS,
-          inject: () => ({ loadSnapshot, loadItems, saveItems, refreshFeeds, refreshFeed, markItems, loadArticle, removeFeed, addFeed, updateFeed, manageCategory, importOpml }),
+          inject: () => ({ loadSnapshot, loadItems, saveItems, refreshFeeds, refreshFeed, markItems, loadArticle, loadAnalysis, controlAnalysis, removeFeed, addFeed, updateFeed, manageCategory, importOpml }),
         }, FeedsPanel));
       },
     };

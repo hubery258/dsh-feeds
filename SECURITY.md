@@ -1,44 +1,34 @@
-# Security
+# Security and privacy
 
-## Reporting a vulnerability
+本项目是 dsh-feeds 的派生版本，Host 在 DSH 进程权限下运行，不是沙箱。不要把真实状态、请求日志或凭据上传到公开仓库。未来公开 fork 后在自己的安全报告渠道处理问题；目前不把派生版本问题冒充上游问题。
 
-Please report security issues privately to the maintainers instead of opening a public issue.
-If the repository has GitHub private vulnerability reporting enabled, use **Security → Report a
-vulnerability**. Include a description, reproduction steps, affected version (see `package.json`),
-and any relevant logs with personal data removed.
+## What leaves the computer
 
-## Security model
+- RSS 与文章抓取：Host 请求订阅源或文章站点，不提供浏览器 Cookie、登录凭据或自定义认证头。
+- AI 摘要与翻译：自动生成开启或手动点击生成时，文章标题、原文、部分上下文和先前译文发送给用户配置的 DSH 默认模型 provider。若配置的是远程服务，这些内容会离开本机，受该服务的数据处理和计费规则约束。本插件没有额外集中上传服务或分析遥测。
+- 图片：浏览器直接向源站加载图片，设置 no-referrer；没有 Host 图片代理。
 
-`dsh-feeds` runs as a **DeepSeek Harness profile bundle**: the Host half executes with the DSH Host
-process's permissions (filesystem and network), and the Client half renders inside the DSH Web GUI.
-It is not a sandbox. Treat the plugin like the rest of your DSH profile.
+默认保留既有自动生成行为；用户可在阅读设置关闭。取消使用 AbortSignal 并阻止继续分批，不能保证提供商停止已收到的请求或免除计费。
 
-What the plugin reads and writes:
+## Local data
 
-- `dataDir` (default `~/.dsh/feeds/`) — `state.json` with subscriptions, cached items, read and
-  saved-for-later markers, and `last-boot.json` diagnostics. Contains no credentials.
-- Article text fetched from links that appear in your subscriptions. RSS full content is used when
-  the feed provides it; otherwise the Host fetches the article page (no cookies, no auth headers).
+默认 dataDir 为 ~/.dsh/rss-reader，实际路径以 profile 配置为准。上游旧版可能使用 ~/.dsh/feeds，迁移前备份并保留正确路径。
 
-Hardening in place:
+- state.json：订阅、文章缓存、已读、收藏及原因。清理 AI 数据不触及此文件。
+- reading-cache/：AI 摘要、译文、任务进度与模型/提示词版本。默认保留 30 天，可调为 1–365 天；维护上限 200 个结果、64 MiB，活动项会暂时受到保护。
+- reading-settings.json：缓存期限与诊断开关，不含模型凭据。
+- model-requests/：完整模型请求/回复诊断文件，默认关闭。启用后包含文章和译文，最多保留 7 天、100 份、8 MiB。旧版遗留日志不会因为关闭开关立即全部删除，可手动清理，也会按期限清理。
+- last-boot.json：插件路由启动诊断，不包含文章正文。
+- 浏览器 localStorage：界面偏好、快捷键、滚动位置及最近一次分类和订阅元数据。此处的导航缓存不包含文章正文和译文；AI 清理入口不清理导航偏好。
 
-- Article fetches reject non-`http(s)` schemes, single-label hosts, trailing-dot hostnames, and
-  private/loopback/link-local IP hosts (including IPv4-mapped IPv6). Redirects are followed manually
-  and each hop is re-validated; at most 4 hops are allowed.
-- The same gate now covers feed URLs, discovered feed URLs and article URLs: hostnames are resolved
-  (unless `allowPrivateHosts: true` is configured) and private/loopback/link-local answers are
-  rejected. Article images from private hosts are dropped on the Host and again in the Client.
-- Residual gap: the resolved address is not pinned for the actual request, so DNS rebinding (resolve
-  public, connect private) remains theoretically possible. Do not subscribe to untrusted feeds if
-  that matters for your environment.
-- Reader images are loaded by the browser directly from the source site with `referrerPolicy:
-  no-referrer`; the plugin does not proxy or cache images on the Host.
-- No telemetry, analytics, or third-party services are used by the plugin itself.
+保留策略在阅读访问、完成模型请求或手动维护时执行，不是系统定时守护进程；插件长期不运行时不会主动删除文件。清理只处理指定子目录中的匹配 JSON 常规文件，忽略链接文件并拒绝目录被替换为符号链接。日志写入失败不阻止成功的模型回复。不要给不可信来源访问自己的 dataDir。
 
-## Threat notes for reviewers
+## Existing network and content boundaries
 
-- Feed content is untrusted input. Parsing and article extraction must not execute scripts or
-  evaluate HTML/JS; links are validated (http/https) before rendering.
-- The `feeds` tool is model-facing. A compromised model or prompt could add/remove subscriptions or
-  read cached content; it cannot execute shell commands through this plugin.
-- OPML import reads a user-supplied path; the plugin does not upload that file anywhere.
+源、发现的 feed、文章请求的 HTTP(S) URL 和重定向经过 SSRF 检查；默认解析 DNS 并拒绝内网/环回地址，allowPrivateHosts 显式配置才允许内网源。DNS 解析结果尚未固定到连接地址，仍存在上游已说明的 DNS rebinding 残余风险。
+
+正文作为不可信文本块渲染，不使用 innerHTML 或执行文章脚本。链接只允许校验后的 HTTP(S)。阅读模型不接入工具执行器，文中指令被视为引用资料，但输出质量仍需用户判断。feeds 工具可根据用户授权管理订阅，不具备 shell 执行能力。
+
+## Package hygiene
+
+LICENSE 与第三方通知随包分发。npm 包使用显式 files 列表，package:check 审计生成数据和开发目录。公开 Git 源码前还需检查新增、未跟踪文件与历史；包审计不等于对任意历史内容做过完整秘密扫描。

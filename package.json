@@ -1,9 +1,9 @@
 {
   "name": "dsh-feeds",
-  "version": "1.2.3",
+  "version": "1.3.0-fork.1",
   "private": true,
   "type": "module",
-  "description": "Feedly/RSS subscriptions inside DeepSeek Harness: a global reader panel plus an agent tool",
+  "description": "Bilingual AI reading fork of michaelfeng/dsh-feeds for DeepSeek Harness",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -17,6 +17,8 @@
     "CONTRACT.md",
     "index.js",
     "feeds-core.js",
+    "reading-assistant.js",
+    "reading-storage.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
@@ -24,7 +26,13 @@
     "README.md",
     "SECURITY.md",
     "CONTRIBUTING.md",
-    "docs/images/*"
+    "UPSTREAM.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/RELEASE_CHECKLIST.md",
+    "docs/VERIFICATION.md",
+    "tools/import-fluent.mjs",
+    "docs/images/*",
+    "docs/UPSTREAM_README.md"
   ],
   "dsh": {
     "bundle": {
@@ -41,17 +49,19 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "check": "node --check client.js && node --check feeds-core.js && node --check index.js",
-    "benchmark": "node tools/benchmark.mjs"
+    "check": "node --check client.js && node --check feeds-core.js && node --check index.js && node --check reading-assistant.js && node --check reading-storage.js",
+    "benchmark": "node tools/benchmark.mjs",
+    "package:check": "node tools/check-package.mjs",
+    "verify": "npm run check && npm test && npm run package:check",
+    "verify:clean": "node tools/verify-clean.mjs"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/michaelfeng/dsh-feeds.git"
+  "dependencies": {
+    "marked": "18.4.0"
   },
-  "homepage": "https://github.com/michaelfeng/dsh-feeds#readme",
-  "bugs": {
-    "url": "https://github.com/michaelfeng/dsh-feeds/issues"
+  "engines": {
+    "node": ">=22.13.0"
   },
+  "upstreamRepository": "https://github.com/michaelfeng/dsh-feeds",
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",

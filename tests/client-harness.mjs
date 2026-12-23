@@ -1,10 +1,11 @@
 import vm from 'node:vm';
 import fs from 'node:fs';
 
-export function createHarness({snapshot,loadItems,helpers={},prefs=null,virtualTime=false}={}) {
+export function createHarness({snapshot,loadItems,helpers={},prefs=null,virtualTime=false,navigation=null}={}) {
  let View,dicts={},hooks=[],index=0,dirty=true,pending=[],tree,disposed=false;
  const listeners=new Map(),timers=new Map();let time=0,nextTimer=1;const nodes=new Map();const scrollCalls=[];
  const storage=new Map(prefs?[['dsh-feeds:prefs:v1',JSON.stringify(prefs)]]:[]);
+ if(navigation!==null)storage.set('dsh-feeds:navigation:v1',typeof navigation==='string'?navigation:JSON.stringify(navigation));
  const React={
   createElement(type,props,...children){return {type,props:{...props,children:children.length===1?children[0]:children}};},
   useState(initial){const i=index++;if(!hooks[i])hooks[i]={value:typeof initial==='function'?initial():initial};return [hooks[i].value,v=>{const next=typeof v==='function'?v(hooks[i].value):v;if(!Object.is(next,hooks[i].value)){hooks[i].value=next;dirty=true;}}];},

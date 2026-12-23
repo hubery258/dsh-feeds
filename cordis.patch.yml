@@ -4,6 +4,6 @@
     - id: feeds
       name: 'dsh-feeds'
       config:
-        dataDir: !!js dshHomePath('feeds')
+        dataDir: !!js dshHomePath('rss-reader')
         refreshMinutes: 30
         # allowPrivateHosts: true   # opt in for intentional intranet RSS/article sources

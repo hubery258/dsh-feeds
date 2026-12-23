@@ -4,7 +4,30 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {apply} from '../index.js';
+
+test('save RPC preserves a favorite reason and rejects invalid note values', async t => {
+  const call = await host(t);
+  assert.equal((await call('save', { ids: ['a'], note: 'Read this for its counterargument' })).ok, true);
+  const list = await call('items', { savedOnly: true, query: 'counterargument' });
+  assert.equal(list.value.items[0].note, 'Read this for its counterargument');
+  const article = await call('article', { itemId: 'a' });
+  assert.equal(article.value.item.note, 'Read this for its counterargument');
+  assert.equal((await call('save', { ids: ['a'], note: { invalid: true } })).ok, false);
+  assert.equal((await call('items', { savedOnly: true })).value.items[0].note, 'Read this for its counterargument');
+});
 async function host(t){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'feeds-host-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));await fs.writeFile(path.join(dir,'state.json'),JSON.stringify({feeds:[{id:'f',title:'Feed',url:'https://example.org/feed',category:'Tech',read:{},items:[{id:'a',title:'A',summary:'Summary',published:1,link:'https://example.org/a',bodyHtml:'<p>'+('Stored RSS content. '.repeat(15))+'</p>'}]}],lastRefreshAt:Date.now()}));const routes=new Map();const connection={fetch:{register(route){routes.set(route.path,route.fetch);return()=>{};}}};apply({connection,get:()=>connection,tools:{register(){}},effect(fn,label){if(label==='feeds: Client RPC routes')fn();}},{dataDir:dir,refreshMinutes:30});return async(endpoint,payload={})=>{const route=routes.get('/api/feeds/'+endpoint);assert.ok(route,`route ${endpoint} registered`);return (await (await route(new Request('http://localhost/api/feeds/'+endpoint,{method:'POST',body:JSON.stringify({type:'client-request',rpcId:'test',payload})}))).json()).result;};}
+
+test('reading storage controls validate settings and preserve subscription data',async t=>{
+ const call=await host(t);
+ const before=await call('snapshot',{compact:true});
+ assert.equal((await call('analysis-control',{action:'status'})).value.settings.diagnostics,false);
+ assert.equal((await call('analysis-control',{action:'configure',settings:{cacheDays:7}})).value.settings.cacheDays,7);
+ assert.equal((await call('analysis-control',{action:'configure',settings:{cacheDays:0}})).error.code,'feeds/invalid-request');
+ assert.equal((await call('analysis-control',{action:'clear-cache'})).value.cache.count,0);
+ assert.equal((await call('analysis-control',{action:'clear-logs'})).value.logs.count,0);
+ assert.equal((await call('analysis-control',{action:'unknown'})).error.code,'feeds/invalid-request');
+ assert.deepEqual((await call('snapshot',{compact:true})).value.stats,before.value.stats);
+});
 test('items RPC supports query and returns page metadata',async t=>{const call=await host(t);const r=await call('items',{feedId:'f',limit:80});assert.equal(r.ok,true);assert.equal(r.value.total,1);assert.equal(r.value.items[0].id,'a');});
 test('compact snapshot omits article rows without losing global totals',async t=>{const call=await host(t);const r=await call('snapshot',{compact:true});assert.equal(r.value.items.length,0);assert.equal(r.value.stats.items,1);});
 test('saved RPC writes persistent bookmark and saved filter returns it',async t=>{const call=await host(t);assert.equal((await call('save',{ids:['a'],saved:true})).ok,true);assert.equal((await call('items',{savedOnly:true})).value.total,1);});

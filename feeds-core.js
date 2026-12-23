@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import path from 'node:path';
+import { marked } from 'marked';
 
 // A neutral, honest UA. Browser-like UAs get rejected by some feeds
 // (Hacker News answers HTTP 419 "Sorry" to a Chrome UA from a non-browser TLS
@@ -22,7 +23,7 @@ import path from 'node:path';
 export const UA = 'dsh-feeds/1.0 (RSS reader; +https://deepseek.com)';
 export const MAX_ITEMS_PER_FEED = 40;
 /** Per-item RSS `content:encoded` storage cap (bytes, approximated by JS length). */
-export const BODY_HTML_LIMIT = 64 * 1024;
+export const BODY_HTML_LIMIT = 256 * 1024;
 /** Per-feed budget for stored RSS bodies; older items fall back to web extraction. */
 export const FEED_BODY_BUDGET = 2 * 1024 * 1024;
 /** Hard cap for one serialized state.json: older stored bodies are dropped to fit. */
@@ -368,6 +369,7 @@ function finishItem(partial, feedUrl) {
     link: partial.link || '',
     summary: cleanFeedSummary(partial.rawHtml, partial.title),
     bodyHtml: partial.hasFullContent ? String(partial.rawHtml).slice(0, BODY_HTML_LIMIT) : undefined,
+    bodyTruncated: partial.hasFullContent && String(partial.rawHtml).length > BODY_HTML_LIMIT,
     author: partial.author ?? null,
     published: partial.published,
   };
@@ -590,9 +592,21 @@ function articleBlocksFromHtml(html, options) {
     return `<dsh-block data-index="${embedded.length - 1}"></dsh-block>`;
   });
   html = html.replace(/<table\b[^>]*>([\s\S]*?)<\/table>/gi, (whole, body) => {
+    const cellLinks = [];
     const rows = [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)].map(row =>
-      [...row[1].matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map(cell => { const value=stripHtml(cell[1],100000); if(value.length>1000)bounded=true; return value.slice(0,1000); }).filter((cell,index)=>{if(index>=12)bounded=true;return index<12;})).filter(row => row.length);
-    embedded.push({type:'table', rows:rows.slice(0, 60), header:/<th\b/i.test(body), truncated:rows.length > 60});
+      [...row[1].matchAll(/<t[hd]\b[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map(cell => {
+        const value=stripHtml(cell[1],100000); if(value.length>1000)bounded=true;
+        const text=value.slice(0,1000);
+        const links=[...cell[1].matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].slice(0,50).map(link=>{
+          const raw=parseHtmlAttrs(link[1]).href;
+          const href=raw?.trim()?absolutize(raw,baseUrl):'';
+          return {text:stripHtml(link[2]),href};
+        }).filter(link=>link.text&&text.includes(link.text)&&/^https?:\/\//i.test(link.href));
+        return {text,links};
+      }).filter((cell,index)=>{if(index>=12)bounded=true;return index<12;}))
+      .filter(row=>row.length).map(row=>{cellLinks.push(row.map(cell=>cell.links));return row.map(cell=>cell.text);});
+    const rich=cellLinks.slice(0,60).some(row=>row.some(links=>links.length))?{cellLinks:cellLinks.slice(0,60)}:{};
+    embedded.push({type:'table', rows:rows.slice(0, 60), header:/<th\b/i.test(body), truncated:rows.length > 60,...rich});
     return `<dsh-block data-index="${embedded.length - 1}"></dsh-block>`;
   });
   let buffer = '';
@@ -612,7 +626,7 @@ function articleBlocksFromHtml(html, options) {
     activeLink = null;
     const rich = blockLinks.length ? { links: blockLinks.slice(0, 50) } : {};
     if (text === '') return;
-    if (text.length > (currentType === 'heading' ? 300 : listStack.length ? 2000 : 4000)) bounded=true;
+    if (text.length > (currentType === 'heading' ? 300 : listStack.length ? 2000 : Infinity)) bounded=true;
     if (captions.length > 0) {
       const index = captions.length - 1;
       captions[index] = captions[index] === '' ? text : `${captions[index]} ${text}`;
@@ -624,17 +638,27 @@ function articleBlocksFromHtml(html, options) {
       return;
     }
     if (currentType === 'quote') {
-      blocks.push({ type: 'quote', text: text.slice(0, 4000), ...rich });
+      for (let offset = 0; offset < text.length; offset += 4000) {
+        const part = text.slice(offset, offset + 4000);
+        blocks.push({ type: 'quote', text: part, links: blockLinks.filter(link => part.includes(link.text)) });
+      }
       currentType = 'paragraph';
       return;
     }
     if (listStack.length > 0) {
       const list = listStack[listStack.length - 1];
-      if (list.items.length < 30) list.items.push(text.slice(0, 2000));
+      if (list.items.length < 30) {
+        const item=text.slice(0,2000);
+        list.items.push(item);
+        list.itemLinks.push(blockLinks.filter(link=>item.includes(link.text)).slice(0,50));
+      }
       else bounded=true;
       return;
     }
-    blocks.push({ type: 'paragraph', text: text.slice(0, 4000), ...rich });
+    for (let offset = 0; offset < text.length; offset += 4000) {
+      const part = text.slice(offset, offset + 4000);
+      blocks.push({ type: 'paragraph', text: part, links: blockLinks.filter(link => part.includes(link.text)) });
+    }
   };
 
   const tokenRe = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<(\/?)([a-zA-Z][\w:-]*)((?:\s[^>]*?)?)(\/?)>|([^<]+)/g;
@@ -663,7 +687,7 @@ function articleBlocksFromHtml(html, options) {
         if (label && activeLink.href) links.push({text:label, href:activeLink.href});
         activeLink = null;
       } else if (!closing) {
-        const href = absolutize(attrs.href ?? '', baseUrl);
+        const href = attrs.href?.trim() ? absolutize(attrs.href, baseUrl) : '';
         activeLink = { start: buffer.length, href: /^https?:\/\//i.test(href) ? href : null };
       }
       continue;
@@ -702,10 +726,11 @@ function articleBlocksFromHtml(html, options) {
       flush();
       if (closing) {
         const list = listStack.pop();
-        if (list !== undefined && list.items.length > 0) blocks.push({ type: 'list', ordered: list.ordered, items: list.items });
+        if (list !== undefined && list.items.length > 0) blocks.push({ type: 'list', ordered: list.ordered, items: list.items,
+          ...(list.itemLinks.some(links=>links.length)?{itemLinks:list.itemLinks}:{}) });
         currentType = 'paragraph';
       } else {
-        listStack.push({ ordered: name === 'ol', items: [] });
+        listStack.push({ ordered: name === 'ol', items: [], itemLinks: [] });
       }
       continue;
     }
@@ -745,7 +770,8 @@ function articleBlocksFromHtml(html, options) {
   flush();
   while (listStack.length > 0) {
     const list = listStack.pop();
-    if (list.items.length > 0) blocks.push({ type: 'list', ordered: list.ordered, items: list.items });
+    if (list.items.length > 0) blocks.push({ type: 'list', ordered: list.ordered, items: list.items,
+      ...(list.itemLinks.some(links=>links.length)?{itemLinks:list.itemLinks}:{}) });
   }
   if(bounded && blocks.length) blocks[0].truncated=true;
   return blocks;
@@ -762,9 +788,7 @@ function articleBlocksToText(blocks) {
     else if (block.type === 'table') parts.push(block.rows.map(row => row.join(' | ')).join('\n'));
     else if (typeof block.text === 'string' && block.text !== '') parts.push(block.text);
   }
-  let text = parts.join('\n\n').trim();
-  if (text.length > 12000) text = `${text.slice(0, 12000).trimEnd()}…`;
-  return text;
+  return parts.join('\n\n').trim();
 }
 
 /**
@@ -774,6 +798,9 @@ function articleBlocksToText(blocks) {
  */
 export function extractArticle(html, options = {}) {
   let source = String(html ?? '');
+  if (!/<(?:p|div|article|h[1-6]|ul|pre)\b/i.test(source) && /(?:^|\n)(?:#{1,6} |```|[-*] |\|.+\|)/m.test(source)) {
+    source = marked.parse(source, { async: false });
+  }
   if (source.trim() === '') return { blocks: [], content: '' };
   source = source.replace(/<!--[\s\S]*?-->/g, ' ');
   for (const tag of ['script', 'style', 'noscript', 'template', 'svg', 'iframe', 'object', 'embed', 'form']) {
@@ -794,7 +821,7 @@ export function extractArticle(html, options = {}) {
   });
   const titleKey = normalizeTitleText(options.title ?? '');
   if (titleKey !== '' && blocks.length > 0 && blocks[0].type === 'heading' && normalizeTitleText(blocks[0].text) === titleKey) blocks.shift();
-  const truncated = blocks.length > 300 || blocks.some(block => block.truncated) || blocks.reduce((n,block) => n + (block.text?.length ?? 0), 0) > 12000;
+  const truncated = blocks.length > 300 || blocks.some(block => block.truncated);
   const seenImages = new Set();
   blocks = blocks.filter((block) => {
     if (block.type !== 'image') return true;
@@ -804,7 +831,7 @@ export function extractArticle(html, options = {}) {
   }).slice(0, 300);
   let content = articleBlocksToText(blocks);
   if (blocks.length === 0) {
-    const fallback = plainArticleText(body);
+    const fallback = plainArticleText(body.replace(/<[^>]+>/g, ' '));
     if (fallback !== '') {
       blocks = [{ type: 'paragraph', text: fallback }];
       content = fallback;
@@ -831,7 +858,6 @@ function plainArticleText(source) {
     .map((line) => line.trim())
     .filter((line) => line !== '')
     .join('\n\n');
-  if (text.length > 12000) return `${text.slice(0, 12000).trimEnd()}…`;
   return text;
 }
 
@@ -1062,9 +1088,9 @@ export async function fetchArticle(url, fetchImpl = globalThis.fetch, timeoutMs 
   if (!result.ok) return { ok: false, status: result.status, error: `HTTP ${result.status}` };
   const contentType = result.contentType ?? '';
   const head = result.text.slice(0, 5000);
-  const looksHtml = /html/i.test(contentType) || /^\s*<(!doctype|<html|<body|<article)/i.test(result.text.slice(0, 200)) || /<article\b|<body\b|<main\b/i.test(head);
+  const looksHtml = /html/i.test(contentType) || /<(?:!doctype|html|body|article|main|div|section|p|h[1-6])\b/i.test(head);
   if (!looksHtml) {
-    return { ok: true, content: result.text.trim().slice(0, 12000), blocks: [], contentKind: 'text' };
+    return { ok: true, ...extractArticle(result.text, { url, title: options.title ?? '' }), contentKind: 'text' };
   }
   const article = extractArticle(result.text, { url: options.url ?? url, title: options.title ?? '' });
   return { ok: true, content: article.content, blocks: article.blocks, contentKind: 'article', contentType, truncated: article.truncated };
@@ -1192,7 +1218,7 @@ export class FeedService {
   /** Replace the subscription list with an OPML export, keeping matching items. */
   _mutate(action) {
     const operation = this._mutationChain.then(async () => {
-      const before = {...this.state,categories:[...(this.state.categories ?? [])],feeds:this.state.feeds.map(feed=>({...feed,read:{...feed.read},saved:{...feed.saved}}))};
+      const before = {...this.state,categories:[...(this.state.categories ?? [])],feeds:this.state.feeds.map(feed=>({...feed,read:{...feed.read},saved:{...feed.saved},notes:{...feed.notes}}))};
       try {return await action();}
       catch(error){this.state=before;throw error;}
     });
@@ -1287,6 +1313,7 @@ export class FeedService {
           items: existing?.items ?? [],
           read: existing?.read ?? {},
           saved: existing?.saved ?? {},
+          notes: existing?.notes ?? {},
           fetchedAt: existing?.fetchedAt ?? null,
           everFetched: existing?.everFetched === true,
           error: existing?.error ?? null,
@@ -1450,19 +1477,25 @@ export class FeedService {
     return { marked: targets.length };
   }
 
-  async _saveItems({ ids, saved = true }) {
+  async _saveItems({ ids, saved = true, note }) {
+    if (note !== undefined && (typeof note !== 'string' || note.length > 2000)) {
+      throw requestError('feeds/invalid-request', '收藏原因最多 2000 字。');
+    }
     const wanted = new Set(Array.isArray(ids) ? ids.map(String) : []);
     const previous = [];
     for (const feed of this.state.feeds) {
       feed.saved ??= {};
+      feed.notes ??= {};
       for (const item of feed.items) {
         if (!wanted.has(item.id)) continue;
         const key = `saved:${item.id}`;
         const version = (this._itemVersions.get(key) || 0) + 1;
         this._itemVersions.set(key,version);
-        previous.push({feed,id:item.id,value:feed.saved[item.id],key,version});
+        previous.push({feed,id:item.id,value:feed.saved[item.id],note:feed.notes[item.id],key,version});
         if (saved) feed.saved[item.id] = 1;
         else delete feed.saved[item.id];
+        if (!saved || note === '') delete feed.notes[item.id];
+        else if (note !== undefined) feed.notes[item.id] = note.trim();
       }
     }
     try { await this.save(); }
@@ -1470,6 +1503,8 @@ export class FeedService {
       for(const entry of previous) if(this._itemVersions.get(entry.key) === entry.version) {
         if(entry.value === undefined) delete entry.feed.saved[entry.id];
         else entry.feed.saved[entry.id] = entry.value;
+        if(entry.note === undefined) delete entry.feed.notes[entry.id];
+        else entry.feed.notes[entry.id] = entry.note;
       }
       throw error;
     }
@@ -1479,7 +1514,7 @@ export class FeedService {
   pruneRead() {
     for (const feed of this.state.feeds) {
       const alive = new Set(feed.items.map(item => item.id));
-      for (const field of ['read', 'saved']) {
+      for (const field of ['read', 'saved', 'notes']) {
         for (const key of Object.keys(feed[field] ?? {})) if (!alive.has(key)) delete feed[field][key];
       }
     }
@@ -1610,7 +1645,7 @@ export class FeedService {
       const prior = existing.get(item.id);
       if (prior !== undefined) {
         prior.lastSeenAt = now();
-        if (item.bodyHtml) prior.bodyHtml = item.bodyHtml;
+        if (item.bodyHtml) { prior.bodyHtml = item.bodyHtml; prior.bodyTruncated = item.bodyTruncated === true; }
         prior.title = item.title;
         prior.summary = item.summary;
         if (item.comments !== undefined) prior.comments = item.comments;
@@ -1662,6 +1697,7 @@ export class FeedService {
       author: item.author ?? null, published: item.published ?? null,
       fetchedAt: item.fetchedAt ?? null, unread: feed.read?.[item.id] !== 1,
       saved: feed.saved?.[item.id] === 1,
+      note: typeof feed.notes?.[item.id] === 'string' ? feed.notes[item.id] : '',
     });
     rows.sort((a,b) => itemSortTime(b) - itemSortTime(a) || b.id.localeCompare(a.id));
     return rows;
@@ -1675,7 +1711,7 @@ export class FeedService {
       (typeof feedId !== 'string' || item.feedId === feedId) &&
       (!unreadOnly || item.unread) && (!savedOnly || item.saved) &&
       (since === null || itemSortTime(item) >= since) &&
-      (!needle || `${item.title} ${item.summary} ${item.feedTitle}`.toLocaleLowerCase().includes(needle)));
+      (!needle || `${item.title} ${item.summary} ${item.feedTitle} ${item.note}`.toLocaleLowerCase().includes(needle)));
     let remaining = rows;
     if (cursor) {
       let key;
@@ -1704,6 +1740,30 @@ export class FeedService {
     return pending;
   }
 
+  async getArticlePage(itemId, { cursor, limit = 12000 } = {}) {
+    const article = await this.getArticle(itemId);
+    if (!article) return null;
+    const version = createHash('sha256').update(JSON.stringify([article.content, article.contentKind, article.truncated])).digest('hex');
+    let start = 0;
+    if (cursor !== undefined) {
+      let parsed;
+      try { parsed = JSON.parse(Buffer.from(String(cursor), 'base64url').toString('utf8')); }
+      catch { throw requestError('feeds/invalid-request', '续读游标无效，请从文章开头重新读取。'); }
+      if (!parsed || parsed.itemId !== itemId || !Number.isSafeInteger(parsed.offset) || parsed.offset < 0 || parsed.offset > article.content.length) {
+        throw requestError('feeds/invalid-request', '续读游标与文章不匹配，请从文章开头重新读取。');
+      }
+      if (parsed.version !== version) throw requestError('feeds/article-changed', '正文已更新，请从文章开头重新读取，避免混用不同版本。');
+      start = parsed.offset;
+    }
+    const size = Number.isFinite(limit) ? Math.max(500, Math.min(12000, Math.floor(limit))) : 12000;
+    let end = Math.min(article.content.length, start + size);
+    if (end < article.content.length && /[\uD800-\uDBFF]/.test(article.content[end - 1])) end--;
+    const hasMore = end < article.content.length;
+    const { blocks, ...metadata } = article;
+    return { ...metadata, content: article.content.slice(start, end), start, end, totalChars: article.content.length,
+      hasMore, nextCursor: hasMore ? Buffer.from(JSON.stringify({ itemId, version, offset: end })).toString('base64url') : null };
+  }
+
   async _loadArticle(itemId, { force = false } = {}) {
     const found = this.findItem(itemId);
     if (found === null) return null;
@@ -1711,9 +1771,11 @@ export class FeedService {
     const cacheKey = item.link || item.id;
     let entry = this.articleCache.get(cacheKey);
     if (force || entry === undefined || Date.now() - entry.at > (entry.kind === 'summary' ? 30000 : this.articleTtlMs)) {
-      const fallback = { content: item.summary || '', blocks: [], kind: 'summary', error: null };
+      const fallback = { content: stripHtml(item.summary || '', 500), blocks: [], kind: 'summary', error: null };
       const stored = typeof item.bodyHtml === 'string' && item.bodyHtml ? extractArticle(item.bodyHtml,{url:item.link || feed.url,title:item.title}) : null;
-      if (stored?.blocks.length) {
+      const storedCut = item.bodyTruncated === true || [65536, BODY_HTML_LIMIT].includes(item.bodyHtml?.length);
+      const storedExcerpt = stored && stored.content.length < 1000 && /read on (?:aeon|psyche)|read (?:the )?full|continue reading|查看全文|阅读全文|sive\.rs\/met\//i.test(stored.content);
+      if (stored?.blocks.length && !storedCut && !storedExcerpt) {
         const article = stored;
         entry = { content:article.content, blocks:article.blocks, kind:'article', source:'feed', truncated:article.truncated, error:null, at:Date.now() };
       } else if (typeof item.link === 'string' && item.link !== '') {
@@ -1729,7 +1791,7 @@ export class FeedService {
           if (article.ok === true && (richEnough || textEnough)) {
             entry = { content: article.content ?? '', blocks, kind: article.contentKind ?? 'article', source:'web', truncated:article.truncated === true, error: null, at: Date.now() };
           } else {
-            entry = { ...fallback, at: Date.now(), error: article.error ?? 'content too short' };
+            entry = { ...fallback, at: Date.now(), error: article.error ?? '未取得可用正文' };
           }
         } catch (error) {
           entry = { ...fallback, at: Date.now(), error: error?.message ?? String(error) };
@@ -1737,6 +1799,12 @@ export class FeedService {
         }
       } else {
         entry = { ...fallback, at: Date.now(), error: null };
+      }
+      if (entry.kind === 'summary' && stored?.content) {
+        entry.content = stored.content;
+        entry.blocks = stored.blocks;
+        entry.truncated = storedCut || stored.truncated;
+        if (storedCut && !storedExcerpt) { entry.kind = 'article'; entry.source = 'feed'; }
       }
       this.articleCache.set(cacheKey, entry);
       if (this.articleCache.size > 80) {
@@ -1755,6 +1823,7 @@ export class FeedService {
         published: item.published ?? null,
         unread: feed.read?.[item.id] !== 1,
         saved: feed.saved?.[item.id] === 1,
+        note: typeof feed.notes?.[item.id] === 'string' ? feed.notes[item.id] : '',
       },
       feed: { id: feed.id, title: feed.title, category: feed.category, site: feed.site || null },
       content: entry.content,
@@ -1827,6 +1896,9 @@ function migrateState(parsed) {
     addedAt: feed.addedAt ?? feed.fetchedAt ?? now(),
     items: Array.isArray(feed.items) ? feed.items.filter((item,index) => index < MAX_ITEMS_PER_FEED || feed.saved?.[item.id] === 1) : [],
     saved: feed.saved && typeof feed.saved === 'object' ? feed.saved : {},
+    notes: feed.notes && typeof feed.notes === 'object' ? Object.fromEntries(Object.entries(feed.notes)
+      .filter(([id, value]) => feed.saved?.[id] === 1 && typeof value === 'string')
+      .map(([id, value]) => [id, value.slice(0, 2000)])) : {},
     fetchUrl: feed.fetchUrl,
     errorAt: feed.errorAt ?? null,
     read: feed.read !== null && typeof feed.read === 'object' ? feed.read : {},
@@ -1849,7 +1921,7 @@ function enforceFeedBodyBudget(feed, budget = FEED_BODY_BUDGET) {
   let bytes = 0;
   for (const item of Array.isArray(feed.items) ? feed.items : []) {
     if (typeof item.bodyHtml !== 'string' || item.bodyHtml === '') continue;
-    if (item.bodyHtml.length > BODY_HTML_LIMIT) item.bodyHtml = item.bodyHtml.slice(0, BODY_HTML_LIMIT);
+    if (item.bodyHtml.length > BODY_HTML_LIMIT) { item.bodyHtml = item.bodyHtml.slice(0, BODY_HTML_LIMIT); item.bodyTruncated = true; }
     bytes += item.bodyHtml.length;
     if (bytes > budget) delete item.bodyHtml;
   }

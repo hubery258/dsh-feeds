@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { apply } from '../index.js';
 
-async function harness(t) {
+async function harness(t, state) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'feeds-tool-'));
   const cleanups = [];
+  if (state) await fs.writeFile(path.join(dir, 'state.json'), JSON.stringify(state));
   let tool;
   t.after(async () => {
     for (const cleanup of cleanups.reverse()) { try { cleanup(); } catch { /* ignore */ } }
@@ -22,6 +23,36 @@ async function harness(t) {
   assert.ok(tool, 'tool registered');
   return tool;
 }
+
+test('article tool returns explicit coverage and continues through every page', async t => {
+  const html = Array.from({ length: 35 }, (_, index) => `<p>Section ${index} ${'Long article text. '.repeat(55)}</p>`).join('') + '<p>FINAL_SECTION_MARKER</p>';
+  const tool = await harness(t, { lastRefreshAt: Date.now(), feeds: [{ id: 'f', url: 'https://example.org/feed', title: 'Feed', items: [
+    { id: 'long', title: 'Long essay', link: 'https://example.org/long', bodyHtml: html },
+    { id: 'excerpt', title: 'Only a snippet', summary: 'The only available introduction.' },
+    { id: 'empty', title: 'Empty', summary: '<div> </div>', bodyHtml: '<div> </div>' },
+  ] }] });
+  assert.ok(tool.parameters.properties.cursor);
+  const first = await tool.execute({ action: 'article', itemId: 'long' });
+  assert.equal(first.hasMore, true);
+  assert.equal(first.content.length, 12000);
+  assert.equal(first.truncated, false);
+  assert.match(tool.output.render({ action: 'article' }, first)[0].text, /尚有后续内容/);
+  let all = first.content;
+  let page = first;
+  while (page.hasMore) {
+    page = await tool.execute({ action: 'article', itemId: 'long', cursor: page.nextCursor });
+    all += page.content;
+  }
+  assert.equal(all.length, first.totalChars);
+  assert.match(all, /FINAL_SECTION_MARKER/);
+  assert.equal(page.nextCursor, null);
+  const excerpt = await tool.execute({ action: 'article', itemId: 'excerpt' });
+  assert.equal(excerpt.contentKind, 'summary');
+  assert.match(tool.output.render({ action: 'article' }, excerpt)[0].text, /原文正文尚未取得/);
+  const empty = await tool.execute({ action: 'article', itemId: 'empty' });
+  assert.equal(empty.content, '');
+  assert.match(tool.output.render({ action: 'article' }, empty)[0].text, /未取得正文/);
+});
 
 test('the tool schema declares every management parameter the executor reads', async t => {
   const tool = await harness(t);
