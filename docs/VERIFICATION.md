@@ -36,7 +36,7 @@ CI 不发布任何内容。`private: true` 防误发 npm，不阻碍 GitHub fork
 
 ## 1.3.0-fork.2 开发验收 — 2026-12-23
 
-本地分支：`feat/oldest-first-reading`，基于 `main` 的 `9b7ba3a`（`fork.1`）。GitHub CLI 凭据已失效，授权流程已停止，按用户要求暂缓创建仓库与上传。个人 DSH 仍使用 `fork.1`。
+开发分支：`feat/oldest-first-reading`，基于 `9b7ba3a`（`fork.1`）。当次检查时 GitHub CLI 凭据失效，授权流程停止，仓库上传暂缓；个人 DSH 当时仍使用 `fork.1`。后续安装和公开情况见下文。
 
 - Windows x64 / Node.js 24.15.0；`npm run verify` 通过语法检查、189 项离线测试及 27 个发布文件的内容审计。
 - `npm run verify:clean` 从独立临时源码安装锁定依赖，重跑 189 项测试、打包并安装到第二个临时项目；插件入口导入成功。
@@ -45,3 +45,9 @@ CI 不发布任何内容。`private: true` 防误发 npm，不阻碍 GitHub fork
 - 原有模拟页面检查再次通过阅读、快捷键、收藏原因、窄屏与专注导航，以及元数据/文章查询失败后的恢复。
 - 页面与模型使用临时数据和模拟服务；没有操作个人 DSH 窗口、修改个人状态或调用真实模型。每源通常保留 40 篇的原有策略保持不变，此功能不补全历史文章。
 - GitHub 远程 CI、其他平台和 `fork.2` 在真实 DSH 的安装试用仍未执行。
+
+## 后续安装与仓库公开
+
+`fork.2` 随后按用户要求安装到 DSH desktop profile，安装前已备份插件、profile 和阅读数据。27 个安装文件与候选包逐一核对一致，入口导入成功，state.json 与安装前逐字节一致；用户将手动完成冒烟测试。这不等于真实模型或所有平台已验收。
+
+源码仓库为 [hubery258/dsh-feeds](https://github.com/hubery258/dsh-feeds)，`main` 保留 fork.1，当前功能分支保留 fork.2；上游历史和 MIT 署名完整保留。远程 CI 结果以 [Actions](https://github.com/hubery258/dsh-feeds/actions) 为准，未创建 GitHub Release 或上游 PR。上文的「未创建仓库」「未安装」均为相应日期的历史边界。

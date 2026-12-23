@@ -1,6 +1,6 @@
 # Security and privacy
 
-本项目是 dsh-feeds 的派生版本，Host 在 DSH 进程权限下运行，不是沙箱。不要把真实状态、请求日志或凭据上传到公开仓库。未来公开 fork 后在自己的安全报告渠道处理问题；目前不把派生版本问题冒充上游问题。
+本项目是 dsh-feeds 的派生版本，Host 在 DSH 进程权限下运行，不是沙箱。不要把真实状态、请求日志或凭据上传到公开仓库。反馈渠道见 [贡献说明](CONTRIBUTING.md)，派生版本的问题由本 fork 处理；报告只包含合成数据与经过脱敏的复现信息。
 
 ## What leaves the computer
 
