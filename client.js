@@ -543,6 +543,9 @@ window.__ModuleLoader__.load({
 
     //#region styles
     Object.assign(zh, {
+      'reader.order':'文章顺序','reader.order.newest':'最新优先','reader.order.oldest':'最早优先',
+      'reader.orderHint':'按发布日期排列本地缓存；无发布日期时采用抓取时间，日期未知的文章放在最后。',
+      'reader.oldestGrouping':'最早优先时按时间平铺，保持文章连续顺序。','group.undated':'日期未知',
       'assist.pause':'暂停','assist.cancel':'取消任务','assist.resume':'继续生成','assist.generate':'生成摘要和译文',
       'assist.regenerate':'重新生成（会调用模型）','assist.paused':'已暂停，已完成的摘要和译文已保留。','assist.cancelled':'已取消，已完成内容仍可阅读。','assist.idle':'尚未生成，可按需开始。',
       'assist.legacy':'旧版缓存：未记录模型或提示词版本。可继续阅读，重新生成会使用当前模型。',
@@ -560,6 +563,9 @@ window.__ModuleLoader__.load({
       'keys.reserved':'Tab 用于切换焦点，Esc 用于取消；请使用其他按键。',
     });
     Object.assign(en, {
+      'reader.order':'Article order','reader.order.newest':'Newest first','reader.order.oldest':'Oldest first',
+      'reader.orderHint':'Sort cached articles by publication date, falling back to fetch time. Undated articles appear last.',
+      'reader.oldestGrouping':'Oldest-first reading uses a chronological list without source folding.','group.undated':'Unknown date',
       'assist.pause':'Pause','assist.cancel':'Cancel task','assist.resume':'Continue generating','assist.generate':'Generate summary and translation',
       'assist.regenerate':'Regenerate (calls model)','assist.paused':'Paused. Completed results are preserved.','assist.cancelled':'Cancelled. Completed results remain readable.','assist.idle':'Not generated. Start when needed.',
       'assist.legacy':'Legacy cache: model and prompt version were not recorded. You can read it; regenerate to use the selected model.',
@@ -627,6 +633,9 @@ window.__ModuleLoader__.load({
 .dsh-feeds-shortcutError { font-size:12px; line-height:1.5; color:var(--dsw-alias-brand-primary); }
 .dsh-feeds-shortcutDialog button:focus-visible { outline:2px solid var(--dsw-alias-brand-primary); outline-offset:2px; }
 .dsh-feeds-root:focus { outline:none; }
+.dsh-feeds-listToolbar { flex-wrap:wrap; gap:8px; }
+.dsh-feeds-sortControl { display:inline-flex; align-items:center; gap:6px; margin-left:auto; flex:none; letter-spacing:normal; }
+.dsh-feeds-sortControl select { max-width:140px; min-height:26px; padding:3px 6px; border:1px solid var(--dsw-alias-border-l1); border-radius:5px; background:var(--dsw-alias-bg-base); color:var(--dsw-alias-label-secondary); font:inherit; cursor:pointer; }
 .dsh-feeds-assistControls {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0;font-size:12px;}
 .dsh-feeds-assistControls label {display:flex;gap:6px;align-items:center;}
 .dsh-feeds-assistControls select {background:var(--dsw-alias-bg-base);color:inherit;border:1px solid var(--dsw-alias-line-weak);border-radius:6px;padding:5px;}
@@ -2685,6 +2694,7 @@ window.__ModuleLoader__.load({
     function groupLabelOf(key, t) {
       if (key === 'today') return t('group.today');
       if (key === 'yesterday') return t('group.yesterday');
+      if (key === 'undated') return t('group.undated');
       return t('group.earlier');
     }
 
@@ -2795,6 +2805,7 @@ window.__ModuleLoader__.load({
           feedId: typeof parsed.feedId === 'string' && parsed.feedId !== '' ? parsed.feedId : null,
           mode: parsed.mode === MODE_SOURCES ? MODE_SOURCES : MODE_FEED,
           savedOnly: parsed.savedOnly === true,
+          sortOrder: parsed.sortOrder === 'oldest' ? 'oldest' : 'newest',
           groupBySource: parsed.layoutVersion === 2 && parsed.groupBySource === true,
           density: parsed.density === 'compact' ? 'compact' : 'summary',
           fontSize: Number.isFinite(parsed.fontSize) ? Math.max(14,Math.min(28,Math.round(parsed.fontSize))) : 17,
@@ -4412,6 +4423,7 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = React.useState('');
       const [unreadOnly, setUnreadOnly] = React.useState(prefs.unreadOnly === true);
       const [savedOnly, setSavedOnly] = React.useState(prefs.savedOnly === true);
+      const [sortOrder,setSortOrder] = React.useState(prefs.sortOrder === 'oldest' ? 'oldest' : 'newest');
       const [density, setDensity] = React.useState(prefs.density === 'compact' ? 'compact' : 'summary');
       const [fontSize, setFontSize] = React.useState(prefs.fontSize || 17);
       const [groupBySource,setGroupBySource] = React.useState(prefs.groupBySource === true);
@@ -4494,10 +4506,10 @@ window.__ModuleLoader__.load({
       const refreshing = manualRefresh || snapshot?.refreshing === true;
       latestSelectedItem.current = selectedItem;
       latestVisible.current = visible;
-      const filterKey = JSON.stringify([category,feedId,query,unreadOnly,savedOnly]);
+      const filterKey = JSON.stringify([category,feedId,query,unreadOnly,savedOnly,sortOrder]);
       const activeFilter = React.useRef(filterKey);
       activeFilter.current = filterKey;
-      const readPrefs = () => ({layoutVersion:2,category,feedId,mode,unreadOnly,savedOnly,density,fontSize,readMode,groupBySource,shortcuts:keyBindings,navHidden,
+      const readPrefs = () => ({layoutVersion:2,category,feedId,mode,unreadOnly,savedOnly,sortOrder,density,fontSize,readMode,groupBySource,shortcuts:keyBindings,navHidden,
         selectedItem:selectedItem ? {...selectedItem,summary:''} : null,
         positions:positions.current,listPosition:listPosition.current});
       prefState.current = readPrefs;
@@ -4530,9 +4542,10 @@ window.__ModuleLoader__.load({
         }
         if (options.reveal === true) revealSelection.current = item.id;
         rememberScroll();
-        if(groupBySource) {
-          const day=dayGroupOf(itemTimeOf(item)||0,clock);
-          const peers=items.filter(row=>row.feedId===item.feedId&&dayGroupOf(itemTimeOf(row)||0,clock)===day);
+        if(groupBySource&&sortOrder!=='oldest') {
+          const groupKey=row=>itemTimeOf(row)?dayGroupOf(itemTimeOf(row),clock):'undated';
+          const day=groupKey(item);
+          const peers=items.filter(row=>row.feedId===item.feedId&&groupKey(row)===day);
           if(peers.findIndex(row=>row.id===item.id)>=3)setExpandedGroups(current=>({...current,[day+':'+item.feedId]:true}));
         }
         setSelected(item);setPaneNotice(null);
@@ -4655,7 +4668,7 @@ window.__ModuleLoader__.load({
         try {
           const result = await helpers.current.loadItems({
             ...(category !== ALL_CATEGORIES ? {category} : {}),...(feedId ? {feedId} : {}),
-            query,unreadOnly,savedOnly,limit:80,...(append && page.nextCursor ? {cursor:page.nextCursor} : {}),
+            query,unreadOnly,savedOnly,sortOrder,limit:80,...(append && page.nextCursor ? {cursor:page.nextCursor} : {}),
           },c.signal);
           if (!alive.current || c.signal.aborted || seq !== querySeq.current || key !== activeFilter.current) return;
           if (!result?.ok || !Array.isArray(result.value?.items)) throw new Error('items unavailable');
@@ -5038,7 +5051,7 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {if(newCategoryForm.open)newCategoryRef.current?.focus?.();},[newCategoryForm.open]);
       React.useEffect(() => {if(categoryAction?.mode==='rename')categoryRenameRef.current?.focus?.();},[categoryAction?.name,categoryAction?.mode]);
       React.useEffect(() => {if(sourceNewCategory)sourceNewRef.current?.focus?.();},[sourceNewCategory?.feedId]);
-      React.useEffect(() => {persist();},[category,feedId,mode,unreadOnly,savedOnly,density,fontSize,readMode,groupBySource,selected?.id,keyBindings,navHidden]);
+      React.useEffect(() => {persist();},[category,feedId,mode,unreadOnly,savedOnly,density,fontSize,readMode,groupBySource,selected?.id,keyBindings,navHidden,sortOrder]);
       React.useEffect(() => {
         if (persistTick === 0) return () => {};
         const timer = setTimeout(persist, 300);
@@ -5222,7 +5235,7 @@ window.__ModuleLoader__.load({
         h('div',{key:'options',className:'dsh-feeds-settingsOptions'},[
           h('label',{key:'font'},[t('reader.font'),h('select',{value:fontSize,onChange:e=>setFontSize(Number(e.currentTarget.value))},READER_FONT_SIZES.map(size=>h('option',{key:size,value:size},String(size))))]),
           h('label',{key:'density'},[t('reader.density'),h('select',{value:density,onChange:e=>setDensity(e.currentTarget.value)},['summary','compact'].map(value=>h('option',{key:value,value},t(`reader.${value}`))))]),
-          h('label',{key:'group'},[t('reader.grouping'),h('select',{value:groupBySource?'source':'time',onChange:e=>setGroupBySource(e.currentTarget.value==='source')},['source','time'].map(value=>h('option',{key:value,value},t('reader.group.'+value))))]),
+          h('label',{key:'group'},[t('reader.grouping'),h('select',{value:groupBySource&&sortOrder!=='oldest'?'source':'time',disabled:sortOrder==='oldest',title:sortOrder==='oldest'?t('reader.oldestGrouping'):undefined,onChange:e=>setGroupBySource(e.currentTarget.value==='source')},['source','time'].map(value=>h('option',{key:value,value},t('reader.group.'+value))))]),
           h('label',{key:'read'},[t('reader.readMode'),h('select',{value:readMode,onChange:e=>setReadMode(e.currentTarget.value)},['delay','open','manual'].map(value=>h('option',{key:value,value},t(`reader.read.${value}`))))]),
         ]),
       ]);
@@ -5307,10 +5320,10 @@ window.__ModuleLoader__.load({
       }
       else {
         const grouped=[];
-        for(const item of items){const key=dayGroupOf(itemTimeOf(item)||0,clock);let group=grouped.at(-1);if(!group||group.key!==key){group={key,items:[]};grouped.push(group);}group.items.push(item);}
+        for(const item of items){const time=itemTimeOf(item);const key=time?dayGroupOf(time,clock):'undated';let group=grouped.at(-1);if(!group||group.key!==key){group={key,items:[]};grouped.push(group);}group.items.push(item);}
         const renderRow=(item,hideSource=false)=>h(FeedRow,{key:item.id,item,hideSource,selected:selected?.id===item.id,nowMs:clock,t,onSelect:selectItem,onToggle:row=>void markItem(row,!row.unread),onFilterSource:onlySource,registerNode:(id,node)=>{if(node)rows.current.set(id,node);else rows.current.delete(id);}});
         const renderDay=group=>{
-          if(!groupBySource)return h(DayGroup,{key:group.key,groupKey:group.key,items:group.items,nowMs:clock,t,selectedId:selected?.id,onSelect:selectItem,onToggle:item=>void markItem(item,!item.unread),onFilterSource:onlySource,registerNode:(id,node)=>{if(node)rows.current.set(id,node);else rows.current.delete(id);}});
+          if(!groupBySource||sortOrder==='oldest')return h(DayGroup,{key:group.key,groupKey:group.key,items:group.items,nowMs:clock,t,selectedId:selected?.id,onSelect:selectItem,onToggle:item=>void markItem(item,!item.unread),onFilterSource:onlySource,registerNode:(id,node)=>{if(node)rows.current.set(id,node);else rows.current.delete(id);}});
           const feeds=new Map();
           for(const item of group.items){if(!feeds.has(item.feedId))feeds.set(item.feedId,[]);feeds.get(item.feedId).push(item);}
           return h('section',{key:group.key,className:'dsh-feeds-group'},[
@@ -5335,6 +5348,14 @@ window.__ModuleLoader__.load({
         const list=h('div',{key:'list',className:'dsh-feeds-listPane',ref:scrollRef,onScroll:rememberScroll},h('div',{className:'dsh-feeds-listContent'},[
           h('div',{key:'toolbar',className:'dsh-feeds-listToolbar'},[
             h('span',{key:'count',role:'status'},page.total===null?(listError?t('list.failed'):t('view.loading')):(page.total===items.length?t('list.countLoaded',{count:items.length}):t('list.count',{loaded:items.length,total:page.total}))),
+            h('label',{key:'order',className:'dsh-feeds-sortControl',title:t('reader.orderHint')},[
+              h('span',{key:'label'},t('reader.order')),
+              h('select',{key:'select','aria-label':t('reader.order'),value:sortOrder,onChange:event=>{
+                closePane();setSortOrder(event.currentTarget.value==='oldest'?'oldest':'newest');
+                setSnapshot(current=>current?{...current,items:[]}:current);setPage({total:null,nextCursor:null});
+                listPosition.current=0;if(scrollRef.current)scrollRef.current.scrollTop=0;
+              }},['newest','oldest'].map(value=>h('option',{key:value,value},t('reader.order.'+value)))),
+            ]),
             unreadLoaded>0?button('mark',t('markAll.label'),()=>void markLoaded(),{'aria-label':t('markAll.loaded',{count:unreadLoaded}),disabled:loading,className:'dsh-feeds-markAll'}):null,
           ]),
           markAll?h(MarkAllNotice,{key:'undo',count:markAll.count,t,onUndo:()=>void undoMark()}):null,

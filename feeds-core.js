@@ -1688,7 +1688,7 @@ export class FeedService {
   }
 
   /** All list metadata, without RSS bodies, ordered by a stable time/id key. */
-  _itemRows() {
+  _itemRows(sortOrder = 'newest') {
     const rows = [];
     for (const feed of this.state.feeds) for (const item of feed.items) rows.push({
       id: item.id, feedId: feed.id, feedTitle: feed.title,
@@ -1699,14 +1699,15 @@ export class FeedService {
       saved: feed.saved?.[item.id] === 1,
       note: typeof feed.notes?.[item.id] === 'string' ? feed.notes[item.id] : '',
     });
-    rows.sort((a,b) => itemSortTime(b) - itemSortTime(a) || b.id.localeCompare(a.id));
+    rows.sort((a,b) => compareItemOrder(a,b,sortOrder));
     return rows;
   }
 
-  queryItems({ category, feedId, query = '', sinceHours, unreadOnly = false, savedOnly = false, limit = 80, cursor } = {}) {
+  queryItems({ category, feedId, query = '', sinceHours, unreadOnly = false, savedOnly = false, limit = 80, cursor, sortOrder = 'newest' } = {}) {
+    if(!['newest','oldest'].includes(sortOrder))throw Object.assign(new Error('sortOrder must be newest or oldest'),{code:'feeds/invalid-request'});
     const needle = String(query).slice(0,500).trim().toLocaleLowerCase();
     const since = Number.isFinite(sinceHours) ? now() - sinceHours * 3_600_000 : null;
-    const rows = this._itemRows().filter(item =>
+    const rows = this._itemRows(sortOrder).filter(item =>
       (typeof category !== 'string' || item.category === category) &&
       (typeof feedId !== 'string' || item.feedId === feedId) &&
       (!unreadOnly || item.unread) && (!savedOnly || item.saved) &&
@@ -1716,13 +1717,15 @@ export class FeedService {
     if (cursor) {
       let key;
       try { key = JSON.parse(Buffer.from(String(cursor), 'base64url').toString()); } catch { throw Object.assign(new Error('invalid cursor'), { code: 'invalid-cursor' }); }
-      if (!Array.isArray(key) || key.length !== 2 || !Number.isFinite(key[0]) || typeof key[1] !== 'string') throw Object.assign(new Error('invalid cursor'), { code: 'invalid-cursor' });
-      remaining = rows.filter(item => itemSortTime(item) < key[0] || (itemSortTime(item) === key[0] && item.id.localeCompare(key[1]) < 0));
+      if (!Array.isArray(key) || ![2,3].includes(key.length) || !Number.isFinite(key[0]) || key[0]<0 || typeof key[1] !== 'string') throw Object.assign(new Error('invalid cursor'), { code: 'invalid-cursor' });
+      // Two-field cursors from older versions always meant newest-first.
+      if((key.length===2?'newest':key[2])!==sortOrder)throw Object.assign(new Error('cursor sort order changed; restart from the beginning'),{code:'invalid-cursor'});
+      remaining = rows.filter(item => compareItemOrder(item,{published:key[0],id:key[1]},sortOrder)>0);
     }
     const size = Number.isFinite(limit) ? Math.max(1, Math.min(2000, Math.floor(limit))) : 80;
     const items = remaining.slice(0, size);
     const last = items.at(-1);
-    return { items, total: rows.length, nextCursor: remaining.length > size && last ? Buffer.from(JSON.stringify([itemSortTime(last), last.id])).toString('base64url') : null };
+    return { items, total: rows.length, sortOrder, nextCursor: remaining.length > size && last ? Buffer.from(JSON.stringify([itemSortTime(last), last.id, sortOrder])).toString('base64url') : null };
   }
 
   listItems(options = {}) {
@@ -1941,4 +1944,14 @@ function shorten(text, max) {
 /** Milliseconds since epoch helper used by the Host tool renderer. */
 export const clock = { now };
 
-function itemSortTime(item) { return item.published || item.fetchedAt || 0; }
+function itemSortTime(item) {
+  if(Number.isFinite(item.published)&&item.published>0)return item.published;
+  if(Number.isFinite(item.fetchedAt)&&item.fetchedAt>0)return item.fetchedAt;
+  return 0;
+}
+function compareItemOrder(a,b,sortOrder) {
+  const aTime=itemSortTime(a),bTime=itemSortTime(b);
+  if(Boolean(aTime)!==Boolean(bTime))return aTime?-1:1; // Unknown dates go last in either direction.
+  const comparison=aTime-bTime||a.id.localeCompare(b.id);
+  return sortOrder==='oldest'?comparison:-comparison;
+}

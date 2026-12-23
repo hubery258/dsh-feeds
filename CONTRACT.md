@@ -95,6 +95,7 @@ Payload:
   query?: string            // title + summary search, case-insensitive
   unreadOnly?: boolean
   savedOnly?: boolean
+  sortOrder?: 'newest' | 'oldest' // default newest; applies before pagination
   limit?: number            // default 80, clamped 1–200
   cursor?: string           // opaque value from a previous nextCursor
 }
@@ -103,11 +104,21 @@ Payload:
 Result:
 
 ```ts
-{ items: ItemView[]; total: number; nextCursor: string | null }
+{ items: ItemView[]; total: number; sortOrder: 'newest' | 'oldest'; nextCursor: string | null }
 ```
 
-`total` is the number of matching items before pagination. A new item arriving between pages must not
-produce duplicates (the cursor is stable on `published`/id); an invalid cursor is a request error.
+`total` is the number of matching items before pagination. The full matching cache is ordered by
+publication time (falling back to fetch time) and a stable item ID tie-breaker. Unknown dates sort last
+in both directions. Cursor paging continues from that key, so marking earlier items read does not skip
+remaining unread rows. Newly arriving items preceding the cursor appear on a fresh query.
+
+Cursors are opaque and bound to the sort direction. Invalid or opposite-direction cursors are request
+errors; reset the cursor when changing order or filters. Older newest-first cursors remain accepted in
+newest-first mode. The compact snapshot is navigation metadata, not the source of the sorted list.
+
+The Client stores `sortOrder` in `dsh-feeds:prefs:v1`. Changing it closes the article and resets list
+position/paging while retaining filters and individual article positions. Oldest-first uses a flat
+timeline; the source grouping preference is retained for switching back to newest-first.
 
 ## `feeds/save`
 
@@ -226,8 +237,10 @@ Registered on the Host for the model; same operations as the RPC surface plus ma
 | `category` | `op` = `create` \| `rename` \| `delete`, `name`, `newName?` (rename), `moveTo?` (delete non-empty) |
 | `mark` | `itemIds` / `category` / `feedId`, `read` |
 | `remove` | `feedId` |
-| `digest` | `sinceHours?`, `limit?`, `category?`, `feedId?`, `unreadOnly?` |
+| `digest` | `sinceHours?`, `limit?`, `category?`, `feedId?`, `unreadOnly?`, `sortOrder?` = `newest` \| `oldest` |
 | `article` | `itemId`, `cursor?`, `limit?`（默认及最大 12000 字符） |
+
+`digest.sortOrder` 只改变其查询时间窗口内的顺序，不改变 `sinceHours` 默认 24 小时的范围；阅读页面的缓存列表不受该窗口限制。
 
 `article` 工具返回 `content` 的一个分页，以及 `start`、`end`、`totalChars`、`hasMore`、`nextCursor`。
 续读传入同一 `itemId` 与上次 `nextCursor`。游标绑定正文版本，正文变化后要求重新从头读取。

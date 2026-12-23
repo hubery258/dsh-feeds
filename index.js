@@ -121,6 +121,7 @@ function buildTool(service, ctx) {
         limit: { type: 'number', description: 'digest: maximum items (default 60, max 200). article: page characters (default and maximum 12000).' },
         cursor: { type: 'string', description: 'article: nextCursor from the preceding page of this same itemId. Omit to start at the beginning.' },
         unreadOnly: { type: 'boolean', description: 'digest: only unread items.' },
+        sortOrder: { type: 'string', enum:['newest','oldest'], description:'digest: chronological direction within the requested sinceHours window; newest first by default.' },
         path: { type: 'string', description: 'import: absolute path to an OPML file exported from Feedly.' },
         url: { type: 'string', description: 'add: feed or site URL to subscribe.' },
         mode: { type: 'string', enum: ['replace', 'merge'], description: 'import: replace the whole list (default) or merge into it.' },
@@ -206,6 +207,7 @@ function buildTool(service, ctx) {
             sinceHours,
             limit,
             unreadOnly: args?.unreadOnly === true,
+            sortOrder: args?.sortOrder ?? 'newest',
           });
           const snapshot = service.snapshot();
           return { items, stats: snapshot.stats, sinceHours, refreshing: snapshot.refreshing };
@@ -361,6 +363,7 @@ export function apply(ctx, config = {}) {
             feedId:typeof payload.feedId === 'string' ? payload.feedId : undefined,
             query:typeof payload.query === 'string' ? payload.query : '',
             unreadOnly:payload.unreadOnly === true, savedOnly:payload.savedOnly === true,
+            sortOrder:payload.sortOrder ?? 'newest',
             limit:Number.isFinite(payload.limit) ? Math.min(200,Math.max(1,payload.limit)) : 80,
             cursor:typeof payload.cursor === 'string' ? payload.cursor : undefined,
           }));

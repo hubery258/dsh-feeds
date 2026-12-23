@@ -77,6 +77,16 @@ test('category create/rename/delete work through the declared name parameter', a
   await assert.rejects(tool.execute({ action: 'category', op: 'create' }), /category name/i);
 });
 
+test('digest can order unread articles oldest-first within its explicit time window',async t=>{
+  const at=Date.now();
+  const tool=await harness(t,{lastRefreshAt:at,feeds:[{id:'f',title:'Feed',url:'https://example.org/feed',read:{read:1},items:[
+    {id:'new',title:'Newest',published:at-1000},{id:'old',title:'Oldest',published:at-3000},{id:'read',title:'Already read',published:at-4000},
+  ]}]});
+  const result=await tool.execute({action:'digest',sortOrder:'oldest',unreadOnly:true,sinceHours:1});
+  assert.deepEqual(result.items.map(item=>item.id),['old','new']);
+  assert.deepEqual(tool.parameters.properties.sortOrder.enum,['newest','oldest']);
+});
+
 test('update and category validation errors carry feeds/* codes', async t => {
   const tool = await harness(t);
   await assert.rejects(tool.execute({ action: 'update', feedId: 'missing', title: 'x' }), (error) => error.code === 'feeds/not-found');

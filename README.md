@@ -2,7 +2,13 @@
 
 基于 [michaelfeng/dsh-feeds](https://github.com/michaelfeng/dsh-feeds) 的 DeepSeek Harness 阅读插件二次开发版。上游提供订阅解析、存储、阅读面板和 Agent 工具；本 fork 增加双语阅读、自动摘要、收藏原因、自定义快捷键和故障恢复。原 MIT 版权及许可完整保留，见 [LICENSE](LICENSE)、[上游与改动说明](UPSTREAM.md)。
 
-当前版本：`1.3.0-fork.1`，公开发布候选代码，尚未创建远程 fork、发布版本或提交 PR。此前本机版本为 `1.3.0-local.7`。本项目由需求驱动并使用 AI 辅助开发，不将上游基础功能声明为原创。
+当前开发版本：`1.3.0-fork.2`，位于 `feat/oldest-first-reading` 分支；`main` 保存已试用的 `fork.1` 初版。尚未创建远程仓库、发布版本或提交 PR。本项目由需求驱动并使用 AI 辅助开发，不将上游基础功能声明为原创。
+
+## 从最早的未读开始
+
+在文章列表上方的「文章顺序」选择「最早优先」，再启用「未读」，即可从全部本地缓存中最早的未读文章开始。分类、订阅源、搜索和收藏筛选仍可配合使用。默认仍是「最新优先」，选择会在本机保存；← / → 按当前顺序切换上下篇。
+
+排序先覆盖整份缓存，再分页加载，不是只倒转当前页。以发布日期为准，缺失时采用抓取时间，日期完全未知的文章放在末尾。最早优先时使用时间平铺，避免按源折叠打乱顺序；切回最新优先后恢复原来的分组偏好。这只查看已经缓存的文章，不补抓订阅中已消失的历史文章。沿用现有缓存策略：每源通常保留 40 篇，已收藏文章可额外保留；最早的已缓存未读不等于该源全部历史中的最早未读。
 
 ## 阅读与 AI
 
@@ -31,7 +37,7 @@
 
 ## 开发、检查与打包
 
-需要 Node.js **22.13+**、npm，以及支持 profile bundle、`llm` 和 `agentDefaultModel` 服务的 DSH。此前 local.7 在 Windows/DSH 0.2.2-rc.5 上使用；本候选本次验证为 Windows/Node 24 的离线测试、临时包安装和模拟模型页面，未替换个人 DSH 实例。CI 配置覆盖 Windows/Ubuntu 与 Node 22/24，尚未执行的组合不能视为已验收。
+需要 Node.js **22.13+**、npm，以及支持 profile bundle、`llm` 和 `agentDefaultModel` 服务的 DSH。`fork.1` 已在本机 DSH 安装并由用户试用；当前 `fork.2` 的验证范围见 [验收记录](docs/VERIFICATION.md)，未替换个人 DSH 实例。CI 配置覆盖 Windows/Ubuntu 与 Node 22/24，尚未执行的组合不能视为已验收。
 
 ```sh
 npm ci --ignore-scripts
@@ -50,7 +56,7 @@ npm pack --ignore-scripts
 2. 从此源码生成 tgz，然后使用本机已验证的 CLI 路径或 PATH 中的 dsh 命令安装：
 
 ```sh
-dsh plugin --profile desktop add /absolute/path/dsh-feeds-1.3.0-fork.1.tgz
+dsh plugin --profile desktop add /absolute/path/dsh-feeds-1.3.0-fork.2.tgz
 ```
 
 3. 完全重启 DSH。配置中的 dataDir 应指向你要继续使用的数据目录。本 fork 默认 `~/.dsh/rss-reader`；**上游旧版可能是 `~/.dsh/feeds`，升级时保留或显式指定原 dataDir，不能假定两者相同。**

@@ -15,7 +15,7 @@ test('save RPC preserves a favorite reason and rejects invalid note values', asy
   assert.equal((await call('save', { ids: ['a'], note: { invalid: true } })).ok, false);
   assert.equal((await call('items', { savedOnly: true })).value.items[0].note, 'Read this for its counterargument');
 });
-async function host(t){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'feeds-host-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));await fs.writeFile(path.join(dir,'state.json'),JSON.stringify({feeds:[{id:'f',title:'Feed',url:'https://example.org/feed',category:'Tech',read:{},items:[{id:'a',title:'A',summary:'Summary',published:1,link:'https://example.org/a',bodyHtml:'<p>'+('Stored RSS content. '.repeat(15))+'</p>'}]}],lastRefreshAt:Date.now()}));const routes=new Map();const connection={fetch:{register(route){routes.set(route.path,route.fetch);return()=>{};}}};apply({connection,get:()=>connection,tools:{register(){}},effect(fn,label){if(label==='feeds: Client RPC routes')fn();}},{dataDir:dir,refreshMinutes:30});return async(endpoint,payload={})=>{const route=routes.get('/api/feeds/'+endpoint);assert.ok(route,`route ${endpoint} registered`);return (await (await route(new Request('http://localhost/api/feeds/'+endpoint,{method:'POST',body:JSON.stringify({type:'client-request',rpcId:'test',payload})}))).json()).result;};}
+async function host(t,{items}={}){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'feeds-host-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));await fs.writeFile(path.join(dir,'state.json'),JSON.stringify({feeds:[{id:'f',title:'Feed',url:'https://example.org/feed',category:'Tech',read:{},items:items??[{id:'a',title:'A',summary:'Summary',published:1,link:'https://example.org/a',bodyHtml:'<p>'+('Stored RSS content. '.repeat(15))+'</p>'}]}],lastRefreshAt:Date.now()}));const routes=new Map();const connection={fetch:{register(route){routes.set(route.path,route.fetch);return()=>{};}}};apply({connection,get:()=>connection,tools:{register(){}},effect(fn,label){if(label==='feeds: Client RPC routes')fn();}},{dataDir:dir,refreshMinutes:30});return async(endpoint,payload={})=>{const route=routes.get('/api/feeds/'+endpoint);assert.ok(route,`route ${endpoint} registered`);return (await (await route(new Request('http://localhost/api/feeds/'+endpoint,{method:'POST',body:JSON.stringify({type:'client-request',rpcId:'test',payload})}))).json()).result;};}
 
 test('reading storage controls validate settings and preserve subscription data',async t=>{
  const call=await host(t);
@@ -100,4 +100,14 @@ test('import RPC maps missing files and invalid modes to client errors',async t=
  assert.equal(relative.ok,false);assert.equal(relative.error.code,'feeds/invalid-request');
  const snapshot=await call('snapshot',{compact:true});
  assert.equal(snapshot.value.stats.feeds,1);
+});
+
+
+test('items RPC sorts before paging and rejects a cursor from the opposite direction',async t=>{
+ const call=await host(t,{items:[{id:'new',title:'Newest',published:300},{id:'middle',title:'Middle',published:200},{id:'old',title:'Oldest',published:100}]});
+ const first=await call('items',{sortOrder:'oldest',unreadOnly:true,limit:1});
+ assert.equal(first.value.items[0].id,'old');assert.equal(first.value.total,3);assert.equal(first.value.sortOrder,'oldest');
+ const second=await call('items',{sortOrder:'oldest',limit:1,cursor:first.value.nextCursor});assert.equal(second.value.items[0].id,'middle');
+ const mismatch=await call('items',{sortOrder:'newest',cursor:first.value.nextCursor});assert.equal(mismatch.error.code,'feeds/invalid-request');
+ const invalid=await call('items',{sortOrder:'invalid'});assert.equal(invalid.error.code,'feeds/invalid-request');
 });
